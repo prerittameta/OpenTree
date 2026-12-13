@@ -10,6 +10,10 @@
 --   5. add_relative, from the first migration, refused when a relative the caller
 --      cannot see has an account, or belongs to a family the caller cannot see,
 --      which told the caller that such a relative or family exists.
+--   6. add_step_parent, also from the first migration, refused when the step-parent
+--      descends from the child through someone the caller cannot see.
+--   7. Every table could be asked for Postgres's own bookkeeping columns, which
+--      show which rows a recent change locked and how many rows a table holds.
 
 -- ---------------------------------------------------------------------------
 -- 1. The order of siblings is set by someone who sees every one of them
@@ -458,7 +462,103 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 4. No statistics for the new table
+-- 4. A step-parent circle is looked for only among people the caller can see
+-- ---------------------------------------------------------------------------
+
+-- As in the first migration, except for the search for a circle. It used to follow
+-- every parent link, so a refusal could say that the step-parent descends from the
+-- child through someone outside the caller's tree. It now follows only links
+-- between people the caller can see. A circle that runs through someone the caller
+-- cannot see is therefore possible, and whatever reads the tree must not loop on it.
+create or replace function public.add_step_parent(
+  child_id uuid,
+  step_parent_id uuid
+) returns void
+  language plpgsql security definer set search_path = ''
+as $$
+begin
+  for v_round in 1..2 loop
+    if child_id is null or step_parent_id is null or child_id = step_parent_id
+       or not coalesce(private.acts_for(child_id), false)
+       or not coalesce(private.acts_for(step_parent_id), false)
+       -- Not twice.
+       or exists (select 1 from public.parent_links l
+                   where l.child_id = add_step_parent.child_id and l.parent_id = add_step_parent.step_parent_id)
+       -- And not in a circle: the step-parent may not be the child's own child, grandchild and so on.
+       or exists (
+         with recursive seen (id) as (
+           select t from private.my_tree() as t
+         ), below (id) as (
+           select l.child_id from public.parent_links l
+            where l.parent_id = add_step_parent.child_id and l.child_id in (select s.id from seen s)
+           union
+           select l.child_id from public.parent_links l join below b on l.parent_id = b.id
+            where l.child_id in (select s.id from seen s)
+         )
+         select 1 from below b where b.id = add_step_parent.step_parent_id) then
+      raise exception 'You are not allowed to do this.' using errcode = '42501';
+    end if;
+    if v_round = 1 then
+      -- One at a time, so two requests cannot close a circle between them.
+      perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('open_tree.add_step_parent'));
+      perform 1 from public.people p
+        where p.id in (add_step_parent.child_id, add_step_parent.step_parent_id) order by p.id for update;
+    end if;
+  end loop;
+  insert into public.parent_links (child_id, parent_id, kind)
+  values (add_step_parent.child_id, add_step_parent.step_parent_id, 'step');
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 5. Reading is granted column by column
+-- ---------------------------------------------------------------------------
+-- Every Postgres table carries a few columns of its own bookkeeping: which change
+-- last wrote or locked a row, and where the row sits in the table. A role allowed to
+-- read a whole table may read those too. They are not covered by the rules: a
+-- signed-in account could see that a card it can read was locked by someone else's
+-- change, and so learn of relatives, couples and holds it is not shown, and could
+-- count the rows of a table from where its own new row landed.
+--
+-- So no table is readable as a whole any more. Each ordinary column is granted by
+-- name, which leaves the bookkeeping columns out. "select *" still works.
+--
+-- A later migration that adds a table or a column must grant reading the same way:
+-- "select private.grant_reading('public.some_table')". The tests fail if one forgets.
+create function private.grant_reading(p_table regclass) returns void
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_columns text;
+begin
+  select string_agg(format('%I', a.attname), ', ' order by a.attnum) into v_columns
+    from pg_catalog.pg_attribute a
+   where a.attrelid = p_table and a.attnum > 0 and not a.attisdropped;
+  execute format('revoke select on table %s from authenticated', p_table);
+  execute format('grant select (%s) on table %s to authenticated', v_columns, p_table);
+end;
+$$;
+revoke all on function private.grant_reading(regclass) from public, anon, authenticated;
+
+-- Every table a signed-in account can read today.
+do $$
+declare
+  v_tables oid[];
+  v_table oid;
+begin
+  select coalesce(array_agg(c.oid), '{}') into v_tables
+    from pg_catalog.pg_class c
+    join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'r'
+     and pg_catalog.has_table_privilege('authenticated', c.oid, 'select');
+  foreach v_table in array v_tables loop
+    perform private.grant_reading(v_table::regclass);
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 6. No statistics for the new table
 -- ---------------------------------------------------------------------------
 
 select private.keep_no_statistics();

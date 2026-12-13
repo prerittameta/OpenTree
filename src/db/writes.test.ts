@@ -1021,6 +1021,24 @@ describe('step-parents', () => {
     });
   });
 
+  it('are refused or allowed the same whether or not someone the caller cannot see stands between the two', async () => {
+    await db.sandbox(async () => {
+      // Two pairs of profiles with no account in the Sharma family. In the first pair, someone
+      // outside every family is the child of one and the parent of the other.
+      const make = async () => (await db.admin<{ id: string }>('insert into people default values returning id'))[0].id;
+      const [a1, d1, between, a2, d2] = [await make(), await make(), await make(), await make(), await make()];
+      for (const id of [a1, d1, a2, d2]) await db.admin('insert into family_members (family_id, person_id) values ($1, $2)', [db.family('sharma'), id]);
+      await db.admin('insert into parent_links (child_id, parent_id) values ($1, $2), ($3, $1)', [between, a1, d1]);
+      await db.as(db.user('arjun'), async (q) => {
+        expect(await q('select 1 from parent_links where child_id = any ($1::uuid[]) or parent_id = any ($1::uuid[])', [[a1, d1, a2, d2]])).toEqual([]);
+        await call(q, 'add_step_parent', { child_id: a2, step_parent_id: d2 });
+        await call(q, 'add_step_parent', { child_id: a1, step_parent_id: d1 });
+        // A circle among people he can see is still refused.
+        expect((await refusedCall(q, 'add_step_parent', { child_id: d2, step_parent_id: a2 })).code).toBe(DENIED);
+      });
+    });
+  });
+
   it('do not count towards the two parents by birth', async () => {
     const count = await db.admin<{ birth: number; step: number }>(
       `select count(*) filter (where kind = 'birth')::int as birth, count(*) filter (where kind = 'step')::int as step from parent_links where child_id = $1`,

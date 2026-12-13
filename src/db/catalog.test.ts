@@ -91,24 +91,60 @@ describe('the access rules as the database records them', () => {
         where n.nspname = 'public' and c.relkind = 'r' and has_table_privilege('authenticated', c.oid, p)
         order by 1, 2`,
     );
-    // Whole-table privileges: reading only, and not even that for the closed tables.
-    expect(rows).toEqual(tables.filter((t) => !CLOSED.includes(t)).map((relname) => ({ relname, privilege: 'select' })));
+    // No privilege on a table as a whole, not even reading: that would include Postgres's own
+    // bookkeeping columns, which show what other people's changes touched.
+    expect(rows).toEqual([]);
     expect(tables).toEqual(expect.arrayContaining(CLOSED));
 
     const columns = await db.admin<{ relname: string; attname: string; privilege: string }>(
       `select c.relname, a.attname, p as privilege
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
-         join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped,
-              unnest(array['insert', 'update', 'references']) p
+         join pg_attribute a on a.attrelid = c.oid and not a.attisdropped,
+              unnest(array['select', 'insert', 'update', 'references']) p
         where n.nspname = 'public' and c.relkind = 'r' and has_column_privilege('authenticated', c.oid, a.attnum, p)
         order by 1, 2`,
     );
-    const got: Record<string, string[]> = {};
-    for (const c of columns) {
+    // Changing: only the details columns.
+    const updatable: Record<string, string[]> = {};
+    for (const c of columns.filter((x) => x.privilege !== 'select')) {
       expect(c.privilege, `${c.relname}.${c.attname}`).toBe('update');
-      (got[c.relname] ??= []).push(c.attname);
+      (updatable[c.relname] ??= []).push(c.attname);
     }
-    expect(got).toEqual(UPDATABLE);
+    expect(updatable).toEqual(UPDATABLE);
+
+    // Reading: every ordinary column of every open table, by name, and no system column.
+    const readable = columns.filter((x) => x.privilege === 'select');
+    const ordinary = await db.admin<{ relname: string; attname: string }>(
+      `select c.relname, a.attname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+        where n.nspname = 'public' and c.relkind = 'r' and not (c.relname = any ($1)) order by 1, 2`,
+      [CLOSED],
+    );
+    expect(readable.map((x) => `${x.relname}.${x.attname}`)).toEqual(ordinary.map((x) => `${x.relname}.${x.attname}`));
+  });
+
+  it('refuses the bookkeeping columns that show which rows a change locked and how many rows there are', async () => {
+    await db.as(db.user('mahesh'), async (q) => {
+      for (const table of (await publicTables(db)).filter((t) => !CLOSED.includes(t))) {
+        for (const sql of [
+          `select xmax from public.${table}`,
+          `select xmin from public.${table}`,
+          `select ctid from public.${table}`,
+          `select tableoid from public.${table}`,
+          `select cmax from public.${table}`,
+          `select 1 from public.${table} where xmax <> 0`,
+          `select 1 from public.${table} order by ctid`,
+          `select t.xmax from public.${table} t`,
+          `select t from public.${table} t where t.ctid is not null`,
+        ]) {
+          expect((await db.refused(q, sql)).code, sql).toBe('42501');
+        }
+        // Ordinary reading, counting and row-as-a-whole still work.
+        await q(`select * from public.${table}`);
+        await q(`select count(*) from public.${table}`);
+        await q(`select t from public.${table} t`);
+      }
+    });
   });
 
   it('lets a signed-in account call only the eight functions and the helpers the rules need', async () => {

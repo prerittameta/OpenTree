@@ -110,7 +110,13 @@ try {
     if (error) throw new Error(`Could not make a sign-in link: ${error.message}`);
     account.trace = { value: false };
     account.client = createClient(projectUrl, publishableKey, { ...quiet, global: { fetch: tracing(account.label, account.trace) } });
-    const signedIn = await account.client.auth.verifyOtp({ token_hash: data.properties.hashed_token, type: 'email' });
+    // The link's one-time token is exchanged for a session here, in memory. Older projects name the kind differently.
+    let signedIn = await account.client.auth.verifyOtp({ token_hash: data.properties.hashed_token, type: 'email' });
+    if (signedIn.error) {
+      const again = await admin.auth.admin.generateLink({ type: 'magiclink', email: account.email });
+      if (again.error) throw new Error(`Could not make a sign-in link: ${again.error.message}`);
+      signedIn = await account.client.auth.verifyOtp({ token_hash: again.data.properties.hashed_token, type: 'magiclink' });
+    }
     if (signedIn.error) throw new Error(`Could not sign in: ${signedIn.error.message}`);
     console.log(`  account ${account.label} signed in: ${signedIn.data.session ? 'yes' : 'no'}`);
   }

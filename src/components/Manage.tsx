@@ -113,7 +113,7 @@ export function Manage({ store, data, tab: first, onChanged, onWaiting, onClose 
         </div>
         <div className="dialog-body">
           {shown === 'requests' && <RequestsTab store={store} names={names} onChanged={onChanged} onWaiting={onWaiting} />}
-          {shown === 'invitations' && <InvitationsTab store={store} data={data} names={names} />}
+          {shown === 'invitations' && <InvitationsTab store={store} names={names} />}
           {shown === 'admins' && <AdminsTab store={store} sections={sections} meId={data.meId} onChanged={onChanged} />}
           {shown === 'removed' && <RemovedTab store={store} onChanged={onChanged} />}
         </div>
@@ -247,10 +247,10 @@ const INVITATION_WORDS: Record<Invitation['state'], string> = {
   expired: 'Ran out',
 };
 
-function InvitationsTab({ store, data, names }: { store: Store; data: TreeData; names: Names }) {
+function InvitationsTab({ store, names }: { store: Store; names: Names }) {
   const [list] = useLoaded<Invitation[]>(() => loadInvitations(store));
   const now = Date.now();
-  const nameOf = (profile: string | null) => names.name(profile) ?? data.people.find((p) => p.id === profile)?.given ?? 'Someone';
+  const nameOf = (profile: string | null) => names.name(profile) ?? 'Someone';
   return (
     <>
       <p className="hint">

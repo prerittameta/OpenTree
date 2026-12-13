@@ -23,8 +23,10 @@ let db: Db;
 beforeAll(async () => {
   db = await openDb();
   // The test database's accounts have no email; the hosted ones do.
-  await db.admin('alter table auth.users add column email text');
-  await db.admin('insert into auth.users (id, email) values ($1, $2), ($3, $4)', [ACCOUNT, 'You@Example.com', OTHER, 'karan@example.com']);
+  await db.admin('alter table auth.users add column email text, add column email_confirmed_at timestamptz');
+  await db.admin('insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now()), ($3, $4, now())', [ACCOUNT, 'You@Example.com', OTHER, 'karan@example.com']);
+  // An account someone made with another person's address, without ever opening a link sent to it.
+  await db.admin(`insert into auth.users (id, email) values ('5eed00ff-0000-4000-8000-000000000003', 'unconfirmed@example.com')`);
 }, 120_000);
 
 const scene = (work: () => Promise<void>) => () => db.sandbox(work);
@@ -109,6 +111,11 @@ describe('loading the sample family into a project', () => {
       await refused(attachSql(sample, 'you@example.com', 'arjun')).toThrow('The sample family is not loaded. Run the seed first.');
       await db.pg.exec(seedSql(sample));
       await refused(attachSql(sample, 'nobody@example.com', 'arjun')).toThrow('Nobody has signed in with nobody@example.com yet.');
+      await refused(attachSql(sample, 'unconfirmed@example.com', 'arjun')).toThrow('Nobody has signed in with unconfirmed@example.com yet.');
+      // Asked not to replace, it leaves a link that is already there alone.
+      await db.pg.exec(attachSql(sample, 'you@example.com', 'arjun'));
+      await refused(attachSql(sample, 'karan@example.com', 'arjun', false)).toThrow('The sample person arjun is already linked to an account.');
+      expect(await db.admin('select user_id from person_claims where person_id = $1', [ids.person.get('arjun')])).toEqual([{ user_id: ACCOUNT }]);
       expect(() => attachSql(sample, "x'; drop table people; --@example.com", 'arjun')).toThrow('does not look like an email address');
       expect(() => attachSql(sample, 'you@example.com', 'nobody')).toThrow('Nobody called "nobody" in the sample family');
     }),

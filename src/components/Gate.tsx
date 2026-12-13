@@ -66,7 +66,7 @@ export function SignInScreen({ state, onSend, onStartOver, onPracticeLink }: Sig
   return (
     <Gate>
       <h1>Sign in to your family tree</h1>
-      <p>Enter your email and we will send you a link. Open the link to sign in. There is no password to remember.</p>
+      <p>Enter your email and we will send you a link. Open the link in this browser to sign in. There is no password to remember.</p>
       <form onSubmit={submit} noValidate>
         <label className="field">
           <span>Email</span>
@@ -105,9 +105,11 @@ function CheckEmail({ state, onSend, onStartOver, onPracticeLink }: SignInProps 
     <Gate>
       <h1>Check your email</h1>
       <p>
-        We sent a link to <strong className="gate-email">{state.email}</strong>. Open it on the device where you want to use Open Tree, and you will be signed in.
+        We sent a link to <strong className="gate-email">{state.email}</strong>. Open it in this browser, on this device, and you will be signed in.
       </p>
-      <p className="hint">The link works once and for one hour. It can take a minute to arrive. If you cannot find it, look in your spam folder.</p>
+      <p className="hint">
+        The link works once, for one hour, and only in the browser that asked for it. It can take a minute to arrive. If you cannot find it, look in your spam folder.
+      </p>
       {state.problem && (
         <p className="error" role="alert">
           {state.problem}
@@ -136,7 +138,6 @@ function CheckEmail({ state, onSend, onStartOver, onPracticeLink }: SignInProps 
 interface StartProps {
   store: Store;
   account: Account;
-  problem?: string;
   /** A tree was started: read it. */
   onStarted(): void;
   /** Look again for a profile linked to this account. */
@@ -145,13 +146,13 @@ interface StartProps {
 }
 
 /** Signed in, but the account is nobody in any tree yet. The server shows such an account nothing. */
-export function StartScreen({ store, account, problem, onStarted, onRetry, onSignOut }: StartProps) {
+export function StartScreen({ store, account, onStarted, onRetry, onSignOut }: StartProps) {
   const [given, setGiven] = useState('');
   const [surname, setSurname] = useState('');
   const [gender, setGender] = useState<Gender | ''>('');
   const [familyName, setFamilyName] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(problem ?? '');
+  const [error, setError] = useState('');
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

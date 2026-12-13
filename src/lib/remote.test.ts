@@ -6,7 +6,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { expectedFor, graphOf, sees } from '../db/expected';
-import { GROUPS, NO_CLAIM_USER, openDb, type Db } from '../db/harness';
+import { GROUPS, MIGRATIONS, NO_CLAIM_USER, openDb, type Db } from '../db/harness';
 import { asAccount } from '../dev/sqlStore';
 import type { Person, TreeData } from '../types';
 import { Refusal, type Store } from './backend';
@@ -14,7 +14,7 @@ import { buildGraph, fullName } from './graph';
 import { kinshipFrom, shortLabel } from './kinship';
 import { computeLayout } from './layout';
 import { canEdit, canSee } from './privacy';
-import { CANNOT_ADD, addRelative, dateParts, explain, isPhoto, loadTree, savePerson, startFamily } from './remote';
+import { CANNOT_ADD, DATABASE_WORDS, addRelative, dateParts, explain, isPhoto, loadTree, savePerson, startFamily } from './remote';
 
 let db: Db;
 beforeAll(async () => {
@@ -323,7 +323,15 @@ describe('what to say when the server says no', () => {
     expect(explain(new Refusal('network', 'TypeError: Failed to fetch'))).toBe('Could not reach the server. Check your connection and try again.');
     expect(explain(new Refusal('42501', 'new row violates row-level security policy'))).toBe('You are not allowed to change this.');
     expect(explain(new Refusal('22023', 'Choose a level that still includes you.'))).toBe('Choose a level that still includes you.');
+    // Only the database's own sentences are passed on. Anything else under the same code is not.
+    expect(explain(new Refusal('22023', 'invalid input for parameter "x": <b>internal</b>'))).toMatch(/^This is too long/);
     expect(explain(new Refusal('23514', 'value for domain short_text violates check constraint'))).toMatch(/^This is too long/);
     expect(explain(new Error('boom'))).toBe('Something went wrong and this was not saved. Try again in a little while.');
+  });
+
+  it('knows every sentence the migrations word for people', () => {
+    const worded = MIGRATIONS.flatMap((m) => [...m.sql.matchAll(/raise exception '((?:[^']|'')+)' using errcode = '22023'/g)].map((found) => found[1].replace(/''/g, '’')));
+    expect(worded.length).toBeGreaterThan(10);
+    for (const sentence of worded) expect(DATABASE_WORDS.has(sentence), sentence).toBe(true);
   });
 });

@@ -33,31 +33,60 @@ export async function loadSource(...paths) {
   }
 }
 
+/** Takes the database address and its password, in every form they may be repeated in, out of text that is about to be printed. */
+function withoutSecrets(text, url) {
+  const hidden = [url];
+  try {
+    const { password } = new URL(url);
+    if (password) hidden.push(password, decodeURIComponent(password));
+  } catch {
+    // Not an address the tool will accept either; it will say so.
+  }
+  if (process.env.SUPABASE_SECRET_KEY) hidden.push(process.env.SUPABASE_SECRET_KEY);
+  return hidden.reduce((out, secret) => out.split(secret).join('[not shown]'), text);
+}
+
+/** Thrown when the database or the tool turned the SQL down. The message is safe to print. */
+export class OwnerRunFailed extends Error {}
+
 /**
  * Runs SQL as the database's owner, through the Supabase command-line tool and
  * the connection address in SUPABASE_DB_URL: the "Session pooler" address from
  * the project's Connect dialog, with the password filled in.
+ *
+ * The tool takes the address on its command line, as it does when the migrations
+ * are applied (docs/database.md), so for as long as it runs the address can be
+ * seen by other accounts on the same computer. Run this on a computer that is yours.
+ * Nothing else is handed to the tool: it does not get the other variables.
  */
 export function runAsOwner(sql, { quiet = false } = {}) {
   const url = need('SUPABASE_DB_URL', 'the database connection address, with its password');
   const dir = mkdtempSync(join(tmpdir(), 'open-tree-'));
   const file = join(dir, 'run.sql');
   try {
-    writeFileSync(file, sql);
+    writeFileSync(file, sql, { mode: 0o600 });
+    const { SUPABASE_DB_URL: _url, SUPABASE_SECRET_KEY: _key, OPEN_TREE_EMAIL: _email, ...env } = process.env;
     const out = spawnSync('npx', ['--yes', 'supabase@3.6.0', 'db', 'query', `--remote=${url}`, '--file', file, '--yes'], {
       cwd: root,
+      env,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    // The tool can repeat the address it was given. Print what it says with the address taken out.
-    const said = `${out.stdout ?? ''}${out.stderr ?? ''}`.split(url).join('[the database address]').trim();
-    if (out.status !== 0) {
-      console.error(said || `The Supabase tool stopped with code ${out.status}.`);
-      process.exit(1);
-    }
+    const said = withoutSecrets(`${out.stdout ?? ''}${out.stderr ?? ''}`, url).trim();
+    if (out.status !== 0) throw new OwnerRunFailed(said || `The Supabase tool stopped with code ${out.status}.`);
     if (!quiet && said) console.log(said);
     return said;
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** For the scripts that do nothing but run SQL: prints why it failed and stops, with nothing left behind. */
+export function runOrStop(sql, options) {
+  try {
+    return runAsOwner(sql, options);
+  } catch (error) {
+    console.error(error instanceof OwnerRunFailed ? error.message : `Could not run the Supabase tool: ${error.message}`);
+    process.exit(1);
   }
 }

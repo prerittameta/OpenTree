@@ -23,6 +23,8 @@ interface Props {
   onTheme(theme: ThemeSetting): void;
   onExport(): void;
   onSignOut(): void;
+  /** Set while this browser still holds the tree the prototype kept before there was sign-in. */
+  kept?: { onSave(): void; onRemove(): void };
 }
 
 function matches(p: Person, query: string) {
@@ -137,7 +139,7 @@ export function TopBar(props: Props) {
         {(close) => (
           <>
             <p className="sheet-title">See the tree as</p>
-            <p className="sheet-note">Each relative sees only what others have shared with them. Pick someone to check what they would see, out of the part of the tree that you can see.</p>
+            <p className="sheet-note">Each relative sees only what others have shared with them. Pick someone for a preview of what they would see. It is worked out here, from the part of the tree that you can see.</p>
             <input className="sheet-search" type="search" value={whoQuery} placeholder="Type a name" aria-label="Filter people" onChange={(e) => setWhoQuery(e.target.value)} />
             <ul className="sheet-list">
               {data.people
@@ -196,6 +198,23 @@ export function TopBar(props: Props) {
               </li>
             </ul>
             <p className="sheet-note">The copy holds the part of the tree you can see.</p>
+            {props.kept && (
+              <>
+                <p className="sheet-note">This browser still holds a tree from before signing in was needed. It stays here, readable by anyone who uses this browser, until you remove it.</p>
+                <ul className="sheet-list">
+                  <li>
+                    <button type="button" onClick={() => { props.kept?.onSave(); close(); }}>
+                      Save that tree to this device
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" onClick={() => { props.kept?.onRemove(); close(); }}>
+                      Remove that tree from this browser
+                    </button>
+                  </li>
+                </ul>
+              </>
+            )}
             <p className="sheet-title">Your account</p>
             <p className="sheet-note sheet-account">Signed in as {props.account.email}</p>
             <ul className="sheet-list">

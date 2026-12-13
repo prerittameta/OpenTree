@@ -138,23 +138,33 @@ const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
 /**
  * One statement that makes the account that signed in with `email` the sample
- * person `personId`, such as 'arjun'. The account must have signed in once, so
- * that it exists. Whatever either was linked to before is unlinked.
+ * person `personId`, such as 'arjun'. The account must have signed in once: that
+ * is what shows the address is theirs. Whatever either was linked to before is
+ * unlinked, unless `replace` is false, in which case a link already there stops it.
  */
-export function attachSql(data: TreeData, email: string, personId: string): string {
+export function attachSql(data: TreeData, email: string, personId: string, replace = true): string {
   if (!EMAIL.test(email)) throw new Error(`"${email}" does not look like an email address.`);
   const target = seedIds(data).person.get(personId);
   if (!target) throw new Error(`Nobody called "${personId}" in the sample family. Use an id from src/data/sample.ts, such as arjun or meena.`);
   return `do $attach$
 declare
   v_user uuid;
+  v_found integer;
 begin
-  select u.id into v_user from auth.users u where lower(u.email) = lower(${lit(email)});
-  if v_user is null then
+  -- An account counts only once its address is confirmed, by opening a link sent to it.
+  select count(*), min(u.id::text)::uuid into v_found, v_user
+    from auth.users u where lower(u.email) = lower(${lit(email)}) and u.email_confirmed_at is not null;
+  if v_found = 0 then
     raise exception 'Nobody has signed in with % yet. Sign in to the app with that email once, then run this again.', ${lit(email)};
+  end if;
+  if v_found > 1 then
+    raise exception 'More than one account has the address %. Nothing was linked.', ${lit(email)};
   end if;
   if not exists (select 1 from public.people p where p.id = ${lit(target)}) then
     raise exception 'The sample family is not loaded. Run the seed first.';
+  end if;
+  if ${replace ? 'false' : 'true'} and exists (select 1 from public.person_claims c where c.user_id = v_user or c.person_id = ${lit(target)}) then
+    raise exception 'The sample person % is already linked to an account. Nothing was changed.', ${lit(personId)};
   end if;
   delete from public.person_claims c where c.user_id = v_user or c.person_id = ${lit(target)};
   insert into public.person_claims (person_id, user_id) values (${lit(target)}, v_user);

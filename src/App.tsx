@@ -8,7 +8,7 @@ import { canEdit, canSee } from './lib/privacy';
 import { CANNOT_ADD, addRelative, explain, loadTree, savePerson } from './lib/remote';
 import { createSignIn } from './lib/signin';
 import { DEVICE_DARK, loadThemeSetting, resolveTheme, saveThemeSetting, type ThemeSetting } from './lib/theme';
-import type { NewRelative, RelativeKind } from './lib/store';
+import { forgetKeptTree, keptTree, type NewRelative, type RelativeKind } from './lib/store';
 import { CompareBar, type Compare } from './components/CompareBar';
 import { LoadFailed, SignInScreen, StartScreen, Waiting } from './components/Gate';
 import { Icon } from './components/Icon';
@@ -74,14 +74,12 @@ export default function App({ backend }: { backend: Backend }) {
   if (state.step !== 'in') {
     return <SignInScreen state={state} onSend={signIn.send} onStartOver={signIn.startOver} onPracticeLink={backend.openPracticeLink} />;
   }
-  return <Home key={state.account.id} backend={backend} account={state.account} problem={state.problem} theme={theme} onTheme={setTheme} onSignOut={signIn.signOut} />;
+  return <Home key={state.account.id} backend={backend} account={state.account} theme={theme} onTheme={setTheme} onSignOut={signIn.signOut} />;
 }
 
 interface HomeProps {
   backend: Backend;
   account: Account;
-  /** Something about the account that went wrong, such as a sign-out that could not reach the server. */
-  problem?: string;
   theme: ThemeSetting;
   onTheme(theme: ThemeSetting): void;
   onSignOut(): void;
@@ -117,7 +115,7 @@ function Home(props: HomeProps) {
 
   if (loaded.step === 'loading') return <Waiting>Getting your family tree…</Waiting>;
   if (loaded.step === 'failed') return <LoadFailed account={account} offline={loaded.offline} onRetry={retry} onSignOut={props.onSignOut} />;
-  if (loaded.step === 'nobody') return <StartScreen store={backend} account={account} problem={props.problem} onStarted={retry} onRetry={retry} onSignOut={props.onSignOut} />;
+  if (loaded.step === 'nobody') return <StartScreen store={backend} account={account} onStarted={retry} onRetry={retry} onSignOut={props.onSignOut} />;
   return <Tree {...props} data={loaded.data} onReload={load} />;
 }
 
@@ -127,13 +125,13 @@ interface TreeProps extends HomeProps {
   onReload(): Promise<TreeData | null>;
 }
 
-function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSignOut, problem }: TreeProps) {
+function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSignOut }: TreeProps) {
   const [viewerChoice, setViewerChoice] = useState(data.meId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [compare, setCompare] = useState<Compare>({ step: 'off' });
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'hi'));
-  const [notice, setNotice] = useState(problem ?? '');
+  const [notice, setNotice] = useState('');
   const [hint, setHint] = useState(() => !localStorage.getItem(HINT_KEY));
   const canvas = useRef<CanvasHandle>(null);
   const narrow = useMedia('(max-width: 760px)');
@@ -147,10 +145,6 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
 
   const forward = useMemo(() => (compare.step === 'shown' ? kinshipBetween(graph, compare.a, compare.b) : null), [graph, compare]);
   const backward = useMemo(() => (compare.step === 'shown' ? kinshipBetween(graph, compare.b, compare.a) : null), [graph, compare]);
-
-  useEffect(() => {
-    if (problem) setNotice(problem);
-  }, [problem]);
 
   useEffect(() => {
     localStorage.setItem(LANG_KEY, lang);
@@ -197,15 +191,20 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
     } else open(id);
   };
 
-  /** Downloads the part of the tree this account can see, as a file. */
-  const exportTree = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  const download = (text: string, name: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `open-tree-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = name;
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  /** Downloads the part of the tree this account can see, as a file. */
+  const exportTree = () => download(JSON.stringify(data, null, 2), `open-tree-${new Date().toISOString().slice(0, 10)}.json`);
+
+  // The prototype kept a whole tree in this browser. It is not read any more, and it is the person's to keep or remove.
+  const [kept, setKept] = useState(() => keptTree());
 
   /** Adds a relative of the open profile on the server, then shows them. Resolves to what went wrong, if anything. */
   const add = async (kind: RelativeKind, draft: NewRelative): Promise<string | null> => {
@@ -286,6 +285,18 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
         account={account}
         onExport={exportTree}
         onSignOut={onSignOut}
+        kept={
+          kept === null
+            ? undefined
+            : {
+                onSave: () => download(kept, 'open-tree-kept-in-this-browser.json'),
+                onRemove: () => {
+                  if (!window.confirm('Remove the tree this browser kept from before signing in? Save it first if you want to keep it. The tree you are signed in to is not touched.')) return;
+                  forgetKeptTree();
+                  setKept(null);
+                },
+              }
+        }
       />
 
       {viewerId !== data.meId && (

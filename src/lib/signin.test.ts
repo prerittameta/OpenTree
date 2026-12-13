@@ -153,9 +153,16 @@ describe('signing in with a link', () => {
     expect(signIn.get()).toEqual({ step: 'sent', email: 'arjun@example.com', at: 1_000_000, problem: SIGN_IN_WORDS.tooMany });
   });
 
-  it('explains a link that has expired or was used already', async () => {
+  it('explains a link that has expired or was used already, and one opened in another browser', async () => {
     const { signIn } = await started({ deadLink: true });
     expect(signIn.get()).toEqual({ step: 'out', problem: SIGN_IN_WORDS.deadLink });
+
+    const { backend } = fakeBackend();
+    backend.account = () => Promise.reject(new Refusal('elsewhere', 'The link was opened in another browser.'));
+    const other = createSignIn(backend, { returnTo: 'http://localhost:5184/' });
+    other.start();
+    await settle();
+    expect(other.get()).toEqual({ step: 'out', problem: SIGN_IN_WORDS.elsewhere });
   });
 
   it('lets the person type a different address', async () => {
@@ -177,11 +184,11 @@ describe('signing in with a link', () => {
     expect(two.signIn.get()).toEqual({ step: 'out' });
   });
 
-  it('stays signed in, and says why, when signing out cannot reach the server', async () => {
+  it('takes the tree off the screen even when signing out cannot reach the server', async () => {
     const { signIn, fake } = await started({ account: arjun });
     fake.failWith = new Refusal('network', 'TypeError: Failed to fetch');
     await signIn.signOut();
-    expect(signIn.get()).toEqual({ step: 'in', account: arjun, problem: SIGN_IN_WORDS.signOut });
+    expect(signIn.get()).toEqual({ step: 'out', problem: SIGN_IN_WORDS.signedOutUnconfirmed });
   });
 
   it('does not reload the tree each time the session is renewed', async () => {

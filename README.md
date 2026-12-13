@@ -31,7 +31,7 @@ Neither needs a network or a secret.
 - **The tree.** Drag to move, pinch or scroll to zoom. Both families sit on one canvas, with the marriage that joins them drawn as a dotted line. A garland of marigolds marks relatives who have passed away.
 - **Relation names.** Every person carries the name of their relation to you, in Devanagari or in English letters, followed by the English word (भतीजा / Nephew). "How are two people related?" lights the path between any two people and names the relation in both directions.
 - **Indian details.** Gotra, kuldevta or kuldevi, native village, rashi, nakshatra, name at home, name in your own script, surname before marriage.
-- **Signing in.** Enter an email, open the link that arrives, and you are signed in. There is no password. Signing out is in the menu.
+- **Signing in.** Enter an email, open the link that arrives in the same browser, and you are signed in. There is no password. Signing out is in the menu.
 - **Privacy.** Each group of details has its own audience: only me, close family, my family, or linked families. The server sends your browser only what you may see; the rest shows as a locked card or a note. "See the tree as" shows what another relative would see, out of the part of the tree that you can see.
 - **Editing.** Add a parent, partner, sibling or child, add a photo, change any detail. A person edits their own profile, parents edit a child's, and family admins edit their family's. The server checks every change, and the app says so when it refuses one.
 - **Light and dark.** The menu offers Light, Dark and Match the device. The app opens in Light and remembers the choice on the device.

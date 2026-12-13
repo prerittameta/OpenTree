@@ -11,7 +11,7 @@ export type SignInState =
   | { step: 'sending'; email: string }
   /** A link has gone out. `at` is when, in milliseconds. */
   | { step: 'sent'; email: string; at: number; problem?: string; again?: boolean }
-  | { step: 'in'; account: Account; problem?: string };
+  | { step: 'in'; account: Account };
 
 /** The built-in email service sends only a few sign-in emails an hour, so one address is not asked for twice in a minute. */
 export const RESEND_AFTER = 60_000;
@@ -28,8 +28,9 @@ export const SIGN_IN_WORDS = {
     'This Open Tree can only send sign-in emails to the people who run it for now. Ask whoever set it up to add your email address.',
   network: 'Could not reach the server. Check your connection and try again.',
   deadLink: 'That link has expired or was already used. Ask for a new one.',
+  elsewhere: 'That link was opened in a different browser from the one that asked for it. Ask for a new link here, and open it in this browser.',
   other: 'The link could not be sent. Try again in a little while.',
-  signOut: 'Could not sign out. Check your connection and try again.',
+  signedOutUnconfirmed: 'You are signed out on this device. The server could not be reached to confirm it.',
 };
 
 function problemFor(error: unknown): string {
@@ -39,6 +40,7 @@ function problemFor(error: unknown): string {
     if (error.code === 'network') return SIGN_IN_WORDS.network;
     if (error.code === 'email') return SIGN_IN_WORDS.email;
     if (error.code === 'link') return SIGN_IN_WORDS.deadLink;
+    if (error.code === 'elsewhere') return SIGN_IN_WORDS.elsewhere;
   }
   return SIGN_IN_WORDS.other;
 }
@@ -164,12 +166,13 @@ export function createSignIn(backend: Backend, { returnTo, memory, now = Date.no
 
     async signOut() {
       if (state.step !== 'in') return;
-      const { account } = state;
       try {
         await backend.signOut();
         set({ step: 'out' });
       } catch {
-        set({ step: 'in', account, problem: SIGN_IN_WORDS.signOut });
+        // The session has left this browser even when the server could not be told.
+        // The tree goes from the screen either way: that is what signing out is for.
+        set({ step: 'out', problem: SIGN_IN_WORDS.signedOutUnconfirmed });
       }
     },
   };

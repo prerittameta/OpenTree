@@ -9,6 +9,8 @@ import type { Plugin } from 'vite';
  */
 /** The part of Node's request this needs. The project carries no Node types. */
 interface Incoming {
+  method?: string;
+  headers: Record<string, string | undefined>;
   on(event: 'data' | 'end', listener: (chunk?: unknown) => void): void;
 }
 
@@ -18,11 +20,20 @@ function practice(): Plugin {
     apply: (_config, env) => env.command === 'serve' && env.mode !== 'test',
     configureServer(server) {
       server.middlewares.use('/__practice', (req, res) => {
-        let body = '';
+        res.setHeader('Content-Type', 'application/json');
         const incoming = req as unknown as Incoming;
-        incoming.on('data', (chunk) => (body += String(chunk)));
+        // Only the app's own page may ask: a request another site made the browser send is turned away.
+        const from = incoming.headers['sec-fetch-site'];
+        if (incoming.method !== 'POST' || !String(incoming.headers['content-type']).startsWith('application/json') || (from !== undefined && from !== 'same-origin')) {
+          res.statusCode = 403;
+          res.end(JSON.stringify({ ok: false, code: '', message: 'Not from this app.' }));
+          return;
+        }
+        let body = '';
+        incoming.on('data', (chunk) => {
+          if (body.length < 1_000_000) body += String(chunk);
+        });
         incoming.on('end', async () => {
-          res.setHeader('Content-Type', 'application/json');
           try {
             const { handle } = await server.ssrLoadModule('/src/dev/practiceServer.ts');
             res.end(JSON.stringify(await handle(JSON.parse(body))));

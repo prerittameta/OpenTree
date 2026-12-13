@@ -68,6 +68,14 @@ function deadLink(): string | null {
   return problem;
 }
 
+/** Takes the one-time code of a sign-in link out of the address, once it has been used or turned down. */
+function clearCode() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('code')) return;
+  url.searchParams.delete('code');
+  window.history.replaceState(window.history.state, '', url.toString());
+}
+
 function sendingRefusal(error: ApiError): Refusal {
   const message = error.message ?? '';
   if (UNREACHABLE.test(message)) return new Refusal('network', message);
@@ -80,15 +88,19 @@ function sendingRefusal(error: ApiError): Refusal {
 export function supabaseBackend(): Backend {
   // Read before the client starts: it reads the address too, and says nothing about a dead link.
   const linkProblem = deadLink();
+  const cameWithCode = new URLSearchParams(window.location.search).has('code');
 
   const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: {
       // The session is kept in this browser's storage so that a reload stays signed in,
-      // and is renewed in the background. A link signs in whichever browser opens it.
+      // and is renewed in the background.
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
-      flowType: 'implicit',
+      // The link in the email carries a one-time code, not the session, and the code
+      // only works in the browser that asked for the link. So a link cannot sign
+      // anyone in to somebody else's account, and no session is ever in an address.
+      flowType: 'pkce',
     },
   });
   const accountOf = (user: { id: string; email?: string } | undefined | null): Account | null => (user ? { id: user.id, email: user.email ?? '' } : null);
@@ -97,9 +109,14 @@ export function supabaseBackend(): Backend {
     ...supabaseStore(client),
 
     async account() {
+      // Finishes a sign-in from a link, if the page was opened from one.
+      const arrival = await client.auth.initialize();
       const { data, error } = await client.auth.getSession();
+      clearCode();
       if (data.session) return accountOf(data.session.user);
       if (linkProblem) throw new Refusal('link', linkProblem);
+      // A code that was not even tried: this browser did not ask for the link.
+      if (cameWithCode) throw new Refusal(arrival.error ? 'link' : 'elsewhere', arrival.error?.message ?? 'The link was opened in another browser.');
       if (error) throw refusal(error);
       return null;
     },
@@ -116,6 +133,8 @@ export function supabaseBackend(): Backend {
 
     async signOut() {
       // This device only: other devices the person is signed in on stay as they are.
+      // The session is removed from this browser first; an error only means the
+      // server could not be told to forget it.
       const { error } = await client.auth.signOut({ scope: 'local' });
       if (error) throw refusal(error);
     },

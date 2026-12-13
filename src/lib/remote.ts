@@ -9,6 +9,7 @@ import type { Family, FieldGroup, Gender, Person, TreeData, Union, Visibility } 
 import { Refusal, type Row, type Store } from './backend';
 import { isDeceased } from './graph';
 import { GROUP_LABEL } from './privacy';
+import { FAMILY_COLORS } from './theme';
 import type { NewRelative, RelativeKind } from './store';
 
 const GROUPS: FieldGroup[] = ['identity', 'about', 'heritage', 'birthday', 'personal', 'contact'];
@@ -163,7 +164,8 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
   }
 
   const familyList: Family[] = families
-    .map((row) => ({ id: String(row.id), name: String(row.name), nativeName: text(row.native_name), color: String(row.color), admins: [] as string[] }))
+    // A family's colour is the name of one the theme knows. Anything else is not passed on to the page's styles.
+    .map((row) => ({ id: String(row.id), name: String(row.name), nativeName: text(row.native_name), color: knownColor(row.color), admins: [] as string[] }))
     .sort((a, b) => (a.id < b.id ? -1 : 1));
   const familyById = new Map(familyList.map((f) => [f.id, f]));
   for (const row of admins) familyById.get(String(row.family_id))?.admins.push(String(row.person_id));
@@ -205,13 +207,39 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
   };
 }
 
+function knownColor(value: unknown): string {
+  return (FAMILY_COLORS as readonly string[]).includes(String(value)) ? String(value) : FAMILY_COLORS[0];
+}
+
+/**
+ * What the database's functions say when something was typed wrongly. They are
+ * worded for people, so the app shows them as they are. Any other message from
+ * the server is not shown: it was not written for the person using the app.
+ */
+export const DATABASE_WORDS = new Set([
+  'Add a first name to continue.',
+  'That name is too long.',
+  'A birthday needs its year here.',
+  'Write the date of birth as a year, or a year, month and day.',
+  'Choose parent, partner, sibling or child.',
+  'Another parent can only be named for a child.',
+  'The other parent must be a partner of this person.',
+  'Add a parent first, then siblings can be added.',
+  'A person can have at most two parents by birth.',
+  'Say whether the two are married or partners.',
+  'A couple that has parted cannot be brought back together here.',
+  'A family always knows who its own members are.',
+  'Choose a level that still includes you.',
+  'List each of this person’s children once, eldest first.',
+]);
+
 /** Why the server turned something down, in plain words. `notAllowed` says it for a plain "no". */
 export function explain(error: unknown, notAllowed = 'You are not allowed to change this.'): string {
   if (error instanceof Refusal) {
     if (error.code === 'network') return 'Could not reach the server. Check your connection and try again.';
     if (error.code === '42501') return notAllowed;
-    // The database words these for people: "Add a first name to continue."
-    if (error.code === '22023') return error.message;
+    const said = error.message.replace(/'/g, '’');
+    if (error.code === '22023' && DATABASE_WORDS.has(said)) return said;
     if (error.code.startsWith('22') || error.code.startsWith('23')) {
       return 'This is too long, or not written the way the tree expects. Shorten it or check the dates, then try again.';
     }

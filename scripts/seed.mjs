@@ -10,15 +10,15 @@
  * dialog, with the database password filled in. It is read from the environment
  * and never printed or stored.
  */
-import { loadSource, runAsOwner } from './lib.mjs';
+import { loadSource, runOrStop } from './lib.mjs';
 
 const [{ sampleData }, { seedSql }] = await loadSource('/src/data/sample.ts', '/src/dev/seed.ts');
 const data = sampleData();
 
-runAsOwner(seedSql(data), { quiet: true });
+runOrStop(seedSql(data), { quiet: true });
 console.log(`Loaded the sample family: ${data.people.length} people in ${data.families.length} families.`);
 console.log('What the project now holds:');
-runAsOwner(
+runOrStop(
   `select (select count(*) from public.people) as people, (select count(*) from public.families) as families,
           (select count(*) from public.unions) as couples, (select count(*) from public.parent_links) as parent_links,
           (select count(*) from public.sibling_places) as sibling_places, (select count(*) from public.person_claims) as accounts_linked`,

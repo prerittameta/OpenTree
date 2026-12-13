@@ -10,7 +10,14 @@ import App from './App';
 import { connect } from './lib/connect';
 
 const root = createRoot(document.getElementById('root')!);
-void connect().then((backend) =>
+
+// The built app does not run inside another site's page, where its buttons could be
+// pressed by a click meant for something else. A host should also send the header
+// "Content-Security-Policy: frame-ancestors 'none'", which a page cannot set for itself.
+const framed = import.meta.env.PROD && window.top !== window.self;
+
+if (framed) root.render(<p>Open Tree does not open inside another page. Open it in its own tab.</p>);
+else void connect().then((backend) =>
   root.render(
     <StrictMode>
       <App backend={backend} />

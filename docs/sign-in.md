@@ -6,9 +6,9 @@ The prototype kept the whole tree in one browser. Now a relative signs in, and t
 
 1. Signed out, the app shows one screen: enter your email.
 2. The server emails a link. The app says "Check your email".
-3. Opening the link signs in the browser it is opened in, and shows the tree.
+3. Opening the link, in the same browser that asked for it, signs in and shows the tree.
 
-There is no password. The link works once and for one hour. Signing out is in the "..." menu and signs out this device only.
+There is no password. The link works once, for one hour, and only in the browser that asked for it. Opened anywhere else, it does nothing, and the app says to ask for a new one there. Signing out is in the "..." menu and signs out this device only.
 
 What the app does to be gentle with a small email allowance:
 
@@ -21,14 +21,18 @@ An account that is nobody in a tree yet sees nothing of anyone's tree. It is off
 
 ## What the browser keeps
 
-- **The session.** The Supabase client keeps it in the browser's local storage, so that a reload stays signed in, and renews it in the background. Signing out removes it. Anyone who can use the unlocked device while it is signed in can open the tree, as with any site that stays signed in.
+- **The session.** The Supabase client keeps it in the browser's local storage, so that a reload stays signed in, and renews it in the background. Signing out removes it from the browser and takes the tree off the screen, also when the server cannot be reached to be told. Anyone who can use the unlocked device while it is signed in can open the tree, as with any site that stays signed in. A session that was copied off the device before signing out goes on working until it runs out, within the hour.
+- **A one-time key for the link**, from asking for a link until it is opened. It is what ties the link to this browser.
 - **That a link was sent**, and to which address, for the tab, so a reload does not ask for another email.
 - **The theme, the script for relation names, and whether the first tip was dismissed**, as before.
 - **Not the tree.** It is fetched each time the app opens and after every change, and held in memory only.
+- **A tree from the prototype**, if this browser was used with it before sign-in existed. The app no longer reads it. While it is there, the menu offers to save it as a file and to remove it.
 
 The built app carries rules for the browser (a content security policy): it runs only its own scripts, shows only its own pictures and pictures stored whole in the tree, and talks only to the project. A photo that is an address on another site is not shown, since fetching it would tell that site who opened the tree.
 
-The link in the email carries the session in the part of the address after `#`, which browsers do not send to any server. The app reads it and clears it from the address at once. This way of signing in works whichever browser or device opens the link. The stricter way, where the link works only in the browser that asked for it, breaks when an email app opens links in a browser of its own, which is common on phones.
+The link in the email carries a one-time code, never the session, and the code is only good together with the key kept in the browser that asked. So a link cannot be used to sign someone in to another person's account, a link that is forwarded or read by someone else opens nothing, and no session is ever in an address or in the browser's history. The app clears the code from the address once it is used.
+
+The cost is that the link must be opened in the same browser. An email app that opens links in a browser of its own, which is common on phones, will not sign in. The usual answer is to also put a six-digit code in the email, to be typed into the app. That needs the email's wording changed in the project's dashboard and a field in the app, and is not built yet.
 
 ## What you see, and what is withheld
 
@@ -62,7 +66,9 @@ Every change goes to the server, which checks it and may refuse:
 
 These need the owner's own access. Each reads its secret from the environment and never prints or stores it.
 
-**Dashboard, once.** Under Authentication, URL Configuration, add the address the app is opened at to "Redirect URLs", for example `http://localhost:5184/**`, and set "Site URL" to it. The link in the email only comes back to an address listed there.
+**Dashboard, once.** Under Authentication, URL Configuration, add the address the app is opened at to "Redirect URLs", for example `http://localhost:5184/**`, and set "Site URL" to it. The link in the email only comes back to an address listed there. Keep the list to addresses you run the app at: anyone can ask for a link that comes back to any address on it.
+
+**Where the built app is put.** Give it an address of its own, not a folder of a site shared with other pages, since pages at the same address share the browser's storage. Have the host send the header `Content-Security-Policy: frame-ancestors 'none'`, which a page cannot set for itself; the built app also refuses to run inside another page.
 
 **Emails.** Supabase's built-in email service is for trying things out: it sends only a few emails an hour for the whole project, and only to the email addresses of the project's own team. Relatives outside the team get no email until the project has its own email sending (Authentication, Emails, SMTP settings). The first email to a new address has the subject "Confirm Your Signup"; later ones, "Your Magic Link".
 
@@ -80,7 +86,7 @@ Loads the Sharmas and the Mishras, 58 people. `SUPABASE_DB_URL` is the "Session 
 SUPABASE_DB_URL=... OPEN_TREE_EMAIL=you@example.com npm run attach
 ```
 
-makes that account Arjun Sharma, the "you" of the prototype. `OPEN_TREE_PERSON=meena` picks someone else, by the ids in `src/data/sample.ts`. Whatever the account or the person was linked to before is unlinked.
+makes that account Arjun Sharma, the "you" of the prototype. `OPEN_TREE_PERSON=meena` picks someone else, by the ids in `src/data/sample.ts`. Whatever the account or the person was linked to before is unlinked. Only an account that has opened a link sent to that address counts.
 
 **Two accounts, one person.**
 
@@ -88,7 +94,9 @@ makes that account Arjun Sharma, the "you" of the prototype. `OPEN_TREE_PERSON=m
 SUPABASE_DB_URL=... SUPABASE_SECRET_KEY=... npm run two-accounts
 ```
 
-Makes two throwaway accounts, links them to Arjun and Karan, signs in as each in memory, asks the server the same questions as each, prints every request and reply, and removes the accounts. `SUPABASE_SECRET_KEY` is the project's secret key, from Settings, API keys.
+Makes two throwaway accounts, links them to Aditi and Karan, signs in as each in memory, asks the server the same questions as each, prints every request and reply, and removes the accounts. It stops without changing anything if Aditi or Karan is already linked to an account. `SUPABASE_SECRET_KEY` is the project's secret key, from Settings, API keys.
+
+The Supabase tool takes the database address on its command line, as it does when the migrations are applied, so while a command runs the address can be seen by other accounts on the same computer. Run these on a computer that is yours.
 
 ## What the screens cannot show yet
 
@@ -101,5 +109,6 @@ The server holds more than the prototype's screens know how to show. Until they 
 - **The date of birth as two separately shared parts.** The edit form has one field. Someone who may see the birthday but not the year, such as an admin who is not close family, sees the day and month but cannot change the date.
 - **Removing a person**, or correcting a parent or partner link. The server allows neither yet.
 - **Who has an account.** The server does not say, so the app cannot tell beforehand that a change to someone's profile will be refused; it tries and reports.
+- **A child's default for name and photo, to someone who cannot see the child's year of birth.** A child's name is shared with the family only, unless set otherwise. An admin who is not close family cannot see the year, so the edit form shows "Linked families" for a child whose level was never chosen. The server applies the right level either way.
 - **Invitations**, claiming a profile, admin screens, and sign-in with Google or a phone number.
 - **Family names and colours** cannot be changed from the app, and a new family is always marigold.

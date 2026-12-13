@@ -92,13 +92,40 @@ async function squarePhoto(file: File): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
-function socialLink(site: 'instagram' | 'facebook' | 'linkedin', value: string) {
-  if (/^https?:\/\//i.test(value)) return value;
+const SOCIAL_SITES = { instagram: ['instagram.com'], facebook: ['facebook.com', 'fb.com'], linkedin: ['linkedin.com'] };
+
+/**
+ * Where a social account leads. What a relative typed is either a username or a
+ * link to that same site. A link to anywhere else is not made into one: null.
+ */
+function socialLink(site: keyof typeof SOCIAL_SITES, value: string): string | null {
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const url = new URL(value);
+      if (SOCIAL_SITES[site].includes(url.hostname.toLowerCase().replace(/^(www|m)\./, ''))) return `https://${url.host}${url.pathname}${url.search}`;
+    } catch {
+      // Not an address at all.
+    }
+    return null;
+  }
   const handle = encodeURIComponent(value.replace(/^@/, ''));
   if (site === 'instagram') return `https://instagram.com/${handle}`;
   if (site === 'facebook') return `https://facebook.com/${handle}`;
   return `https://www.linkedin.com/in/${handle}`;
 }
+
+function Social({ site, value }: { site: keyof typeof SOCIAL_SITES; value: string }) {
+  const link = socialLink(site, value);
+  if (!link) return <>{value}</>;
+  return (
+    <a href={link} target="_blank" rel="noreferrer">
+      {value}
+    </a>
+  );
+}
+
+/** An address that is only an address: nothing after it that an email app would read as more recipients or a message. */
+const PLAIN_EMAIL = /^[^\s@?&#%,;:<>"]+@[^\s@?&#%,;:<>"]+\.[^\s@?&#%,;:<>"]+$/;
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -414,12 +441,12 @@ export function ProfilePanel(props: Props) {
           ])}
         {named &&
           section('contact', [
-            person.phone && <Row key="p" label="Phone"><a href={`tel:${person.phone.replace(/\s/g, '')}`}>{person.phone}</a></Row>,
+            person.phone && <Row key="p" label="Phone"><a href={`tel:${person.phone.replace(/[^\d+]/g, '')}`}>{person.phone}</a></Row>,
             waDigits && <Row key="w" label="WhatsApp"><a href={`https://wa.me/${waDigits}`} target="_blank" rel="noreferrer">Send a message</a></Row>,
-            person.email && <Row key="e" label="Email"><a href={`mailto:${person.email}`}>{person.email}</a></Row>,
-            person.instagram && <Row key="i" label="Instagram"><a href={socialLink('instagram', person.instagram)} target="_blank" rel="noreferrer">{person.instagram}</a></Row>,
-            person.facebook && <Row key="f" label="Facebook"><a href={socialLink('facebook', person.facebook)} target="_blank" rel="noreferrer">{person.facebook}</a></Row>,
-            person.linkedin && <Row key="l" label="LinkedIn"><a href={socialLink('linkedin', person.linkedin)} target="_blank" rel="noreferrer">{person.linkedin}</a></Row>,
+            person.email && <Row key="e" label="Email">{PLAIN_EMAIL.test(person.email) ? <a href={`mailto:${person.email}`}>{person.email}</a> : person.email}</Row>,
+            person.instagram && <Row key="i" label="Instagram"><Social site="instagram" value={person.instagram} /></Row>,
+            person.facebook && <Row key="f" label="Facebook"><Social site="facebook" value={person.facebook} /></Row>,
+            person.linkedin && <Row key="l" label="LinkedIn"><Social site="linkedin" value={person.linkedin} /></Row>,
           ])}
         {!named && (
           <p className="locked">

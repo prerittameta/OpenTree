@@ -249,6 +249,21 @@ create trigger unions_create_details
   after insert on public.unions
   for each row execute function private.create_union_details();
 
+-- Several rules ask whether a profile has an account yet. A claim locks the person
+-- first, and so do the functions that ask, so the answer cannot change under them.
+create function private.lock_claimed_person() returns trigger
+  language plpgsql security definer set search_path = ''
+as $$
+begin
+  perform 1 from public.people p where p.id = new.person_id for update;
+  return new;
+end;
+$$;
+
+create trigger person_claims_lock_person
+  before insert or update on public.person_claims
+  for each row execute function private.lock_claimed_person();
+
 create function private.limit_parents() returns trigger
   language plpgsql security definer set search_path = ''
 as $$
@@ -666,10 +681,14 @@ create policy "Read birthday when allowed" on public.person_birthday
   for select to authenticated
   using (person_id in (select private.visible_people('birthday')));
 
+-- The day and month decide, with the year, whether someone counts as under 18, which
+-- in turn decides who sees their name. So changing them also needs sight of the year.
 create policy "Edit birthday when allowed" on public.person_birthday
   for update to authenticated
-  using (person_id in (select private.writable_people('birthday')))
-  with check (person_id in (select private.writable_people('birthday')));
+  using (person_id in (select private.writable_people('birthday'))
+         and person_id in (select private.writable_people('personal')))
+  with check (person_id in (select private.writable_people('birthday'))
+              and person_id in (select private.writable_people('personal')));
 
 create policy "Read age and blood group when allowed" on public.person_personal
   for select to authenticated
@@ -775,11 +794,17 @@ begin
 end;
 $$;
 
--- Add a parent, partner, sibling or child of someone. Returns the new person's id.
---   * A parent, sibling or child: by whoever may edit that person's profile, as in the prototype.
---   * A partner: only by that person, or, where their profile has no account of its
---     own, by whoever may edit it. Nobody else can say that someone with an account
---     is married. Pass married = false for partners who are together without marrying.
+-- Add a new parent, partner, sibling or child of someone. Returns the new person's id.
+--
+-- A new relative becomes close family to people already in the tree, and whoever
+-- later claims the new profile inherits that. So the caller must be able to act for
+-- every person who gains a parent, a child or a partner by it: each is the caller,
+-- or a profile with no account that the caller may edit. Nobody is given a relative
+-- behind their back.
+--   * child: the person, and the other parent if one is named.
+--   * sibling: the person and each of their parents by birth.
+--   * parent: the person and the parent they already have.
+--   * partner: the person. Pass married = false for partners who are together without marrying.
 -- The new person joins the same families, as in the prototype. Adding a second parent
 -- does not record a marriage between the two parents.
 create function public.add_relative(
@@ -800,58 +825,73 @@ as $$
 declare
   v_families uuid[];
   v_parents uuid[];
+  v_touched uuid[];
   v_new uuid;
   v_union uuid;
   v_earlier integer;
 begin
-  -- The same refusal whether the person does not exist or is not yours to edit.
-  if base_id is null or not coalesce(private.can_edit(base_id), false) then
-    raise exception 'You are not allowed to do this.' using errcode = '42501';
-  end if;
-  if kind is null or kind not in ('parent', 'partner', 'sibling', 'child') then
-    raise exception 'Choose parent, partner, sibling or child.' using errcode = '22023';
-  end if;
-  if kind = 'partner' and not private.acts_for(base_id) then
-    raise exception 'You are not allowed to do this.' using errcode = '42501';
-  end if;
-  if other_parent_id is not null and kind <> 'child' then
-    raise exception 'Another parent can only be named for a child.' using errcode = '22023';
-  end if;
-
-  -- Lock the person so two additions at once are handled one after the other.
-  perform 1 from public.people p where p.id = base_id for update;
-
-  select coalesce(array_agg(m.family_id), '{}') into v_families
-    from public.family_members m where m.person_id = base_id;
-  select coalesce(array_agg(l.parent_id), '{}') into v_parents
-    from public.parent_links l where l.child_id = base_id and l.kind = 'birth';
-
-  if kind = 'child' and other_parent_id is not null then
-    -- The other parent must be someone in your tree who is, or was, this person's
-    -- partner, or already has a child with them.
-    if other_parent_id = base_id
-       or not private.in_my_tree(other_parent_id)
-       or not (
-         exists (select 1 from public.unions u
-                  where u.partner_a = least(base_id, other_parent_id)
-                    and u.partner_b = greatest(base_id, other_parent_id)
-                    and private.can_see_union(u.id))
-         or exists (select 1 from public.parent_links x
-                      join public.parent_links y on y.child_id = x.child_id
-                     where x.parent_id = base_id and x.kind = 'birth'
-                       and y.parent_id = other_parent_id and y.kind = 'birth')
-       ) then
-      raise exception 'The other parent must be a partner of this person.' using errcode = '22023';
+  -- Everything is checked, the people involved are locked, and then everything is
+  -- checked again, so that nothing can change between the check and the write.
+  for v_round in 1..2 loop
+    -- The same refusal whether the person does not exist or is not yours to act for.
+    if base_id is null or not coalesce(private.acts_for(base_id), false) then
+      raise exception 'You are not allowed to do this.' using errcode = '42501';
     end if;
-    select v_families || coalesce(array_agg(m.family_id), '{}') into v_families
-      from public.family_members m where m.person_id = other_parent_id;
-  end if;
-  if kind = 'sibling' and cardinality(v_parents) = 0 then
-    raise exception 'Add a parent first, then siblings can be added.' using errcode = '22023';
-  end if;
-  if kind = 'parent' and cardinality(v_parents) >= 2 then
-    raise exception 'A person can have at most two parents by birth.' using errcode = '22023';
-  end if;
+    if kind is null or kind not in ('parent', 'partner', 'sibling', 'child') then
+      raise exception 'Choose parent, partner, sibling or child.' using errcode = '22023';
+    end if;
+    if other_parent_id is not null and kind <> 'child' then
+      raise exception 'Another parent can only be named for a child.' using errcode = '22023';
+    end if;
+
+    select coalesce(array_agg(l.parent_id), '{}') into v_parents
+      from public.parent_links l where l.child_id = base_id and l.kind = 'birth';
+    v_touched := array[base_id];
+
+    if kind = 'child' and other_parent_id is not null then
+      -- The other parent must be someone in your tree who is, or was, this person's
+      -- partner, or already has a child with them that you can see. The answer is the
+      -- same for someone who does not exist. Without this, naming any two people as
+      -- parents of one child would make them close family.
+      if other_parent_id = base_id
+         or not private.in_my_tree(other_parent_id)
+         or not (
+           exists (select 1 from public.unions u
+                    where u.partner_a = least(base_id, other_parent_id)
+                      and u.partner_b = greatest(base_id, other_parent_id)
+                      and private.can_see_union(u.id))
+           or exists (select 1 from public.parent_links x
+                        join public.parent_links y on y.child_id = x.child_id
+                       where x.parent_id = base_id and x.kind = 'birth'
+                         and y.parent_id = other_parent_id and y.kind = 'birth'
+                         and private.in_my_tree(x.child_id))
+         ) then
+        raise exception 'The other parent must be a partner of this person.' using errcode = '22023';
+      end if;
+      v_touched := v_touched || other_parent_id;
+    elsif kind in ('sibling', 'parent') then
+      v_touched := v_touched || v_parents;
+    end if;
+
+    -- This also refuses when the person has a parent outside the caller's tree.
+    if exists (select 1 from unnest(v_touched) as t(id) where not coalesce(private.acts_for(t.id), false)) then
+      raise exception 'You are not allowed to do this.' using errcode = '42501';
+    end if;
+    if kind = 'sibling' and cardinality(v_parents) = 0 then
+      raise exception 'Add a parent first, then siblings can be added.' using errcode = '22023';
+    end if;
+    if kind = 'parent' and cardinality(v_parents) >= 2 then
+      raise exception 'A person can have at most two parents by birth.' using errcode = '22023';
+    end if;
+
+    if v_round = 1 then
+      perform 1 from public.people p where p.id = any (v_touched) order by p.id for update;
+    end if;
+  end loop;
+
+  select coalesce(array_agg(distinct m.family_id), '{}') into v_families
+    from public.family_members m
+   where m.person_id = base_id or (kind = 'child' and m.person_id = other_parent_id);
 
   v_new := private.new_person(given, surname, gender, deceased, birth_year, birth_month, birth_day, v_families);
 
@@ -864,8 +904,10 @@ begin
     insert into public.parent_links (child_id, parent_id)
     select v_new, p from unnest(v_parents) as p;
   elsif kind = 'partner' then
-    -- The new couple comes after the ones this person already has.
-    select count(*) into v_earlier from public.unions u where base_id in (u.partner_a, u.partner_b);
+    -- The new couple comes after the ones the caller can see this person already has.
+    select count(*) into v_earlier
+      from public.unions u
+     where base_id in (u.partner_a, u.partner_b) and private.can_see_union(u.id);
     insert into public.unions (partner_a, partner_b)
     values (least(base_id, v_new), greatest(base_id, v_new))
     returning id into v_union;
@@ -882,9 +924,9 @@ begin
 end;
 $$;
 
--- Record that someone already in the tree is a step-parent of a child. It needs
--- someone who may edit the child's profile and who may also act for the step-parent.
--- It changes nothing about who sees what: a step-parent is not close family by this alone.
+-- Record that someone already in the tree is a step-parent of a child. The caller
+-- must be able to act for both of them. It changes nothing about who sees what: a
+-- step-parent is not close family by this alone.
 create function public.add_step_parent(
   child_id uuid,
   step_parent_id uuid
@@ -892,13 +934,21 @@ create function public.add_step_parent(
   language plpgsql security definer set search_path = ''
 as $$
 begin
-  if child_id is null or step_parent_id is null or child_id = step_parent_id
-     or not coalesce(private.can_edit(child_id), false)
-     or not coalesce(private.acts_for(step_parent_id), false)
-     or exists (select 1 from public.parent_links l
-                 where l.child_id = add_step_parent.child_id and l.parent_id = add_step_parent.step_parent_id) then
-    raise exception 'You are not allowed to do this.' using errcode = '42501';
-  end if;
+  for v_round in 1..2 loop
+    if child_id is null or step_parent_id is null or child_id = step_parent_id
+       or not coalesce(private.acts_for(child_id), false)
+       or not coalesce(private.acts_for(step_parent_id), false)
+       -- Not twice, and not the wrong way round.
+       or exists (select 1 from public.parent_links l
+                   where (l.child_id = add_step_parent.child_id and l.parent_id = add_step_parent.step_parent_id)
+                      or (l.child_id = add_step_parent.step_parent_id and l.parent_id = add_step_parent.child_id)) then
+      raise exception 'You are not allowed to do this.' using errcode = '42501';
+    end if;
+    if v_round = 1 then
+      perform 1 from public.people p
+        where p.id in (add_step_parent.child_id, add_step_parent.step_parent_id) order by p.id for update;
+    end if;
+  end loop;
   insert into public.parent_links (child_id, parent_id, kind)
   values (add_step_parent.child_id, add_step_parent.step_parent_id, 'step');
 end;
@@ -928,17 +978,24 @@ declare
   v_b uuid;
   v_was public.union_end;
 begin
-  select u.partner_a, u.partner_b, d.ended_by into v_a, v_b, v_was
-    from public.unions u join public.union_details d on d.union_id = u.id
-   where u.id = target_union
-     for update;
-  -- The same refusal whether the couple does not exist or is not yours to change.
-  if v_a is null
-     or not coalesce(private.can_see_union_details(target_union), false)
-     or not coalesce(private.acts_for(v_a), false)
-     or not coalesce(private.acts_for(v_b), false) then
-    raise exception 'You are not allowed to do this.' using errcode = '42501';
-  end if;
+  for v_round in 1..2 loop
+    v_a := null;
+    select u.partner_a, u.partner_b, d.ended_by into v_a, v_b, v_was
+      from public.unions u join public.union_details d on d.union_id = u.id
+     where u.id = target_union;
+    -- The same refusal whether the couple does not exist or is not yours to change.
+    if v_a is null
+       or not coalesce(private.can_see_union_details(target_union), false)
+       or not coalesce(private.acts_for(v_a), false)
+       or not coalesce(private.acts_for(v_b), false) then
+      raise exception 'You are not allowed to do this.' using errcode = '42501';
+    end if;
+    if v_round = 1 then
+      perform 1 from public.people p where p.id in (v_a, v_b) order by p.id for update;
+      perform 1 from public.union_details d where d.union_id = target_union for update;
+    end if;
+  end loop;
+
   if new_kind is null then
     raise exception 'Say whether the two are married or partners.' using errcode = '22023';
   end if;
@@ -978,10 +1035,15 @@ begin
   end if;
 
   if v_me <> target_person then
-    if exists (select 1 from public.person_claims c where c.person_id = target_person)
-       or not coalesce(private.can_write(target_person, target_group), false) then
-      raise exception 'You are not allowed to do this.' using errcode = '42501';
-    end if;
+    for v_round in 1..2 loop
+      if not coalesce(private.acts_for(target_person), false)
+         or not coalesce(private.can_write(target_person, target_group), false) then
+        raise exception 'You are not allowed to do this.' using errcode = '42501';
+      end if;
+      if v_round = 1 then
+        perform 1 from public.people p where p.id = target_person for update;
+      end if;
+    end loop;
   end if;
 
   if target_group = 'identity' and new_level < 'family' then
@@ -1067,3 +1129,35 @@ grant execute on function
   private.visible_unions(),
   private.visible_union_details()
 to authenticated;
+
+-- Later tables in the public schema start closed as well, so a migration that
+-- forgets its rules exposes nothing. A later function must still take its own
+-- access back from "public", as above: Postgres hands that out everywhere and it
+-- cannot be switched off for one schema. The tests fail if one forgets.
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+alter default privileges in schema public revoke all on functions from anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 8. No statistics about the contents
+-- ---------------------------------------------------------------------------
+-- Postgres keeps a summary of the values in each column to plan queries, and a
+-- signed-in account can ask for a planned row count ("how many rows would match
+-- this phone number?"), which is answered from that summary without looking at
+-- the rules. Keeping no summary means such a question says nothing about rows the
+-- asker may not read. Every lookup here is by id through an index, so nothing is lost.
+do $$
+declare
+  v_column record;
+begin
+  for v_column in
+    select c.relname, a.attname
+      from pg_catalog.pg_class c
+      join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+      join pg_catalog.pg_attribute a on a.attrelid = c.oid
+     where n.nspname = 'public' and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+  loop
+    execute format('alter table public.%I alter column %I set statistics 0', v_column.relname, v_column.attname);
+  end loop;
+end;
+$$;

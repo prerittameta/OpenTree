@@ -132,11 +132,14 @@ export function expectedFor(data: TestTree, viewerId: string | null): Readable {
   return out;
 }
 
-/** The people whose `group` the viewer may change: they may edit the profile and can see the group. */
+/**
+ * The people whose `group` the viewer may change: they may edit the profile and can see the group.
+ * The day and month of birth help decide who counts as a child, so changing them also needs sight of the year.
+ */
 export function expectedWritable(data: TestTree, viewerId: string, group: FieldGroup): string[] {
   const g = graphOf(data);
   return data.people
-    .filter((p) => canEdit(data, g, viewerId, p) && sees(data, g, viewerId, p, group))
+    .filter((p) => canEdit(data, g, viewerId, p) && sees(data, g, viewerId, p, group) && (group !== 'birthday' || sees(data, g, viewerId, p, 'personal')))
     .map((p) => p.id)
     .sort();
 }

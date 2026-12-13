@@ -124,6 +124,46 @@ describe('the access rules as the database records them', () => {
     expect(rows).toEqual([]);
   });
 
+  it('keeps no summary of any column, so a planned row count says nothing about rows the asker may not read', async () => {
+    const kept = await db.admin<{ relname: string; attname: string }>(
+      `select c.relname, a.attname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+        where n.nspname = 'public' and c.relkind = 'r' and a.attstattarget is distinct from 0`,
+    );
+    expect(kept).toEqual([]);
+    await db.sandbox(async () => {
+      await db.admin('analyze');
+      expect(await db.admin(`select tablename, attname from pg_stats where schemaname = 'public'`)).toEqual([]);
+      // What PostgREST's "count=planned" reports: the planner's guess for a filter. A number
+      // that many people share and one that nobody has must get the same guess.
+      const shared = '+91 90000 11370';
+      expect((await db.admin('select count(*)::int as n from person_contact where phone = $1 or whatsapp = $1', [shared]))[0].n).toBeGreaterThan(0);
+      await db.as(db.user('v_om'), async (q) => {
+        const guess = async (sql: string) => {
+          const [row] = await q<{ 'QUERY PLAN': { Plan: { 'Plan Rows': number } }[] }>(`explain (format json) ${sql}`);
+          return row['QUERY PLAN'][0].Plan['Plan Rows'];
+        };
+        expect(await guess(`select * from person_contact where phone = '${shared}'`)).toBe(await guess(`select * from person_contact where phone = 'nobody has this'`));
+        expect(await guess(`select * from person_identity where surname = 'Sharma'`)).toBe(await guess(`select * from person_identity where surname = 'Nobodyson'`));
+        expect(await guess(`select * from person_personal where birth_year = 1990`)).toBe(await guess(`select * from person_personal where birth_year = 1800`));
+        expect(await guess(`select * from people where id <= '${db.person('arjun')}'`)).toBe(await guess(`select * from people where id <= '${db.person('aditi')}'`));
+      });
+    });
+  });
+
+  it('starts later tables and functions closed as well', async () => {
+    await db.sandbox(async () => {
+      await db.admin('create table public.later (id int primary key, secret text)');
+      await db.admin('create sequence public.later_seq');
+      await db.admin(`create function public.later_fn() returns int language sql set search_path = '' as $$ select 1 $$`);
+      const [row] = await db.admin<Record<string, boolean>>(
+        `select has_table_privilege('anon', 'public.later', 'select') as anon_table, has_table_privilege('authenticated', 'public.later', 'select') as user_table,
+                has_sequence_privilege('anon', 'public.later_seq', 'usage') as anon_seq, has_sequence_privilege('authenticated', 'public.later_seq', 'usage') as user_seq`,
+      );
+      expect(row).toEqual({ anon_table: false, user_table: false, anon_seq: false, user_seq: false });
+    });
+  });
+
   it('has a rule for every table a signed-in account can read', async () => {
     const rows = await db.admin<{ relname: string; policies: number }>(
       `select c.relname, (select count(*)::int from pg_policy pol where pol.polrelid = c.oid) as policies

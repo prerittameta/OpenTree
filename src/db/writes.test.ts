@@ -178,6 +178,19 @@ describe('widening your own view by writing', () => {
     });
   });
 
+  it('is refused when an admin moves a birthday to make a 17-year-old count as an adult', async () => {
+    // Diya is under 18, so linked families see a locked card. Prakash looks after her family but cannot see her year of birth.
+    await db.as(db.user('prakash'), async (q) => {
+      expect(await reads(q, 'birthday', 'diya')).toBe(true);
+      expect(await reads(q, 'personal', 'diya')).toBe(false);
+      expect((await q('update person_birthday set birth_month = 1, birth_day = 1 where person_id = $1 returning 1', [db.person('diya')])).length).toBe(0);
+    });
+    // Her father can see the year, so the date is his to correct.
+    await db.as(db.user('manoj'), async (q) =>
+      expect((await q('update person_birthday set birth_day = 29 where person_id = $1 returning 1', [db.person('diya')])).length).toBe(1),
+    );
+  });
+
   it('never shows the writer a row they could not read before, whatever they try', async () => {
     const victim = db.person('prakash');
     const known = new Set(
@@ -312,37 +325,59 @@ describe('choosing who can see a group', () => {
 
 describe('adding relatives', () => {
   const add = async (q: Query, args: Record<string, unknown>) => String((await call(q, 'add_relative', args))[0].result);
+  /** Runs `fn` with these people's accounts taken away, as profiles nobody has claimed yet. */
+  const unclaimed = (people: string[], fn: () => Promise<void>) =>
+    db.sandbox(async () => {
+      for (const p of people) await db.admin('delete from person_claims where person_id = $1', [db.person(p)]);
+      await fn();
+    });
 
-  it('adds a child of two parents to both their families, readable by the one who added them', async () => {
-    await db.as(db.user('arjun'), async (q) => {
-      const child = await add(q, { base_id: db.person('arjun'), kind: 'child', given: ' Meera ', surname: 'Sharma', gender: 'f', other_parent_id: db.person('ishita'), birth_year: 2026, birth_month: 3, birth_day: 9 });
-      expect((await q('select parent_id from parent_links where child_id = $1', [child])).map((r) => db.nameOf(String(r.parent_id))).sort()).toEqual(['arjun', 'ishita']);
+  it('lets a person add their own child, with one known parent, and go on editing a young child', async () => {
+    await db.as(db.user('aditi'), async (q) => {
+      const me = db.person('aditi');
+      const child = await add(q, { base_id: me, kind: 'child', given: ' Meera ', surname: 'Sharma', gender: 'f', birth_year: 2026, birth_month: 3, birth_day: 9 });
+      expect(await q('select parent_id, kind from parent_links where child_id = $1', [child])).toEqual([{ parent_id: me, kind: 'birth' }]);
       expect((await q('select family_id from family_members where person_id = $1', [child])).map((r) => db.nameOf(String(r.family_id))).sort()).toEqual(['mishra', 'sharma']);
       expect(await q('select given, surname, gender, deceased from person_identity where person_id = $1', [child])).toEqual([{ given: 'Meera', surname: 'Sharma', gender: 'f', deceased: false }]);
       expect(await q('select birth_year from person_personal where person_id = $1', [child])).toEqual([{ birth_year: 2026 }]);
       expect(await q('select birth_month, birth_day from person_birthday where person_id = $1', [child])).toEqual([{ birth_month: 3, birth_day: 9 }]);
-      // The new child is a minor, so her parent can go on editing her.
-      expect((await q('update person_about set city = $2 where person_id = $1 returning 1', [child, 'Bengaluru'])).length).toBe(1);
-    });
-  });
-
-  it('adds a child with one known parent, a sibling, and up to two parents without recording a marriage', async () => {
-    await db.as(db.user('aditi'), async (q) => {
-      const me = db.person('aditi');
-      const child = await add(q, { base_id: me, kind: 'child', given: 'Only' });
-      expect(await q('select parent_id, kind from parent_links where child_id = $1', [child])).toEqual([{ parent_id: me, kind: 'birth' }]);
-      const sibling = await add(q, { base_id: me, kind: 'sibling', given: 'Third' });
-      expect((await q('select parent_id from parent_links where child_id = $1', [sibling])).map((r) => db.nameOf(String(r.parent_id))).sort()).toEqual(['meena', 'suresh']);
-      expect((await refusedCall(q, 'add_relative', { base_id: me, kind: 'parent', given: 'Extra' })).code).toBe(BAD_REQUEST);
+      expect((await q('update person_about set city = $2 where person_id = $1 returning 1', [child, 'Jaipur'])).length).toBe(1);
       expect((await refusedCall(q, 'add_relative', { base_id: me, kind: 'cousin', given: 'Extra' })).code).toBe(BAD_REQUEST);
       expect((await refusedCall(q, 'add_relative', { base_id: me, kind: 'child', given: '  ' })).code).toBe(BAD_REQUEST);
     });
-    await db.as(db.user('k_nia'), async (q) => {
-      const before = (await q('select 1 from unions')).length;
-      const mother = await add(q, { base_id: db.person('k_nia'), kind: 'parent', given: 'Mother', gender: 'f' });
-      expect((await q('select parent_id from parent_links where child_id = $1', [db.person('k_nia')])).map((r) => db.nameOf(String(r.parent_id))).sort()).toEqual(['k_dev', mother].sort());
-      expect((await q('select 1 from unions')).length).toBe(before);
-    });
+  });
+
+  it('adds a child of two parents to both their families when the caller may act for both', async () => {
+    // Ishita has no account here; Arjun, her husband, is an admin of a family she is in.
+    await unclaimed(['ishita'], () =>
+      db.as(db.user('arjun'), async (q) => {
+        const child = await add(q, { base_id: db.person('arjun'), kind: 'child', given: 'Meera', other_parent_id: db.person('ishita') });
+        expect((await q('select parent_id from parent_links where child_id = $1', [child])).map((r) => db.nameOf(String(r.parent_id))).sort()).toEqual(['arjun', 'ishita']);
+        expect((await q('select family_id from family_members where person_id = $1', [child])).map((r) => db.nameOf(String(r.family_id))).sort()).toEqual(['mishra', 'sharma']);
+      }),
+    );
+  });
+
+  it('adds a sibling, and up to two parents without recording a marriage, where nobody involved has an account', async () => {
+    await unclaimed(['suresh', 'meena'], () =>
+      db.as(db.user('arjun'), async (q) => {
+        const sibling = await add(q, { base_id: db.person('arjun'), kind: 'sibling', given: 'Third' });
+        expect((await q('select parent_id from parent_links where child_id = $1', [sibling])).map((r) => db.nameOf(String(r.parent_id))).sort()).toEqual(['meena', 'suresh']);
+        expect((await refusedCall(q, 'add_relative', { base_id: db.person('arjun'), kind: 'parent', given: 'Extra' })).code).toBe(BAD_REQUEST);
+      }),
+    );
+    await unclaimed(['k_nia', 'k_dev'], () =>
+      db.as(db.user('k_raj'), async (q) => {
+        const before = (await q('select 1 from unions')).length;
+        const mother = await add(q, { base_id: db.person('k_nia'), kind: 'parent', given: 'Mother', gender: 'f' });
+        expect((await q('select parent_id from parent_links where child_id = $1', [db.person('k_nia')])).map((r) => db.nameOf(String(r.parent_id))).sort()).toEqual(['k_dev', mother].sort());
+        expect((await q('select 1 from unions')).length).toBe(before);
+        expect((await refusedCall(q, 'add_relative', { base_id: db.person('k_zoe'), kind: 'sibling', given: 'New' })).code).toBe(DENIED);
+      }),
+    );
+    await unclaimed(['k_zoe'], () =>
+      db.as(db.user('k_raj'), async (q) => expect((await refusedCall(q, 'add_relative', { base_id: db.person('k_zoe'), kind: 'sibling', given: 'New' })).code).toBe(BAD_REQUEST)),
+    );
   });
 
   it('adds a husband or wife in order, or a partner without a marriage', async () => {
@@ -361,6 +396,19 @@ describe('adding relatives', () => {
     });
   });
 
+  it('does not give away how many couples someone has had when the caller cannot see them all', async () => {
+    // Bal has parted from Mira, which his father cannot see, and lives with Zoe, which he can.
+    await unclaimed(['k_bal'], () =>
+      db.as(db.user('k_raj'), async (q) => {
+        expect((await q('select 1 from unions where $1 in (partner_a, partner_b)', [db.person('k_bal')])).length).toBe(1);
+        // Recorded as someone who has passed away, so that Raj may read the new couple's details and so its order.
+        const next = await add(q, { base_id: db.person('k_bal'), kind: 'partner', given: 'Next', deceased: true });
+        const [row] = await q('select u.partner_a, d.partner_a_order, d.partner_b_order from unions u join union_details d on d.union_id = u.id where $1 in (u.partner_a, u.partner_b)', [next]);
+        expect(row.partner_a === next ? row.partner_b_order : row.partner_a_order).toBe(2);
+      }),
+    );
+  });
+
   it('refuses to add relatives to a profile the caller may not edit, with the same answer for one that does not exist', async () => {
     const answers = new Set<string>();
     for (const [attacker, target] of [['aditi', 'mahesh'], ['aditi', 'kabir'], ['mahesh', 'prakash'], ['v_om', 'arjun'], ['k_sita', 'k_raj']] as const) {
@@ -377,37 +425,67 @@ describe('adding relatives', () => {
     expect([...answers]).toEqual(['You are not allowed to do this.']);
   });
 
-  it('lets nobody say that someone with an account has a partner, and takes only a real partner as the other parent', async () => {
+  it('gives nobody with an account a relative behind their back, even from an admin, a husband or a former wife', async () => {
     await db.as(db.user('arjun'), async (q) => {
-      // Arjun is an admin and may edit Mahesh's profile, but Mahesh has his own account.
-      expect((await refusedCall(q, 'add_relative', { base_id: db.person('mahesh'), kind: 'partner', given: 'New' })).code).toBe(DENIED);
-      const notPartner = await refusedCall(q, 'add_relative', { base_id: db.person('arjun'), kind: 'child', given: 'New', other_parent_id: db.person('aditi') });
-      const nobody = await refusedCall(q, 'add_relative', { base_id: db.person('arjun'), kind: 'child', given: 'New', other_parent_id: NOBODY });
-      const stranger = await refusedCall(q, 'add_relative', { base_id: db.person('arjun'), kind: 'child', given: 'New', other_parent_id: db.person('v_om') });
-      expect([notPartner.code, nobody.code, stranger.code]).toEqual([BAD_REQUEST, BAD_REQUEST, BAD_REQUEST]);
-      expect(new Set([notPartner.message, nobody.message, stranger.message]).size).toBe(1);
+      // Arjun is an admin and may edit Mahesh's profile, but Mahesh has his own account. A made-up
+      // child, sibling or parent of Mahesh would be close family to him for whoever claimed it later.
+      for (const kind of ['parent', 'partner', 'sibling', 'child']) {
+        expect((await refusedCall(q, 'add_relative', { base_id: db.person('mahesh'), kind, given: 'Puppet' })).code, kind).toBe(DENIED);
+      }
+      // His own wife has an account too, so she must add their child herself or agree to it.
+      expect((await refusedCall(q, 'add_relative', { base_id: db.person('arjun'), kind: 'child', given: 'New', other_parent_id: db.person('ishita') })).code).toBe(DENIED);
+      // His own sibling would be a child of his parents, who have accounts.
+      expect((await refusedCall(q, 'add_relative', { base_id: db.person('arjun'), kind: 'sibling', given: 'New' })).code).toBe(DENIED);
     });
-    await db.sandbox(async () => {
+    // A former wife can still see her ended marriage, but cannot use it to tie a new child to her former husband.
+    await db.as(db.user('k_sita'), async (q) =>
+      expect((await refusedCall(q, 'add_relative', { base_id: db.person('k_sita'), kind: 'child', given: 'Puppet', other_parent_id: db.person('k_raj') })).code).toBe(DENIED),
+    );
+  });
+
+  it('takes only a real partner as the other parent, and says the same for a stranger and for nobody', async () => {
+    await unclaimed(['aditi', 'v_om'], () =>
+      db.as(db.user('arjun'), async (q) => {
+        const notPartner = await refusedCall(q, 'add_relative', { base_id: db.person('arjun'), kind: 'child', given: 'New', other_parent_id: db.person('aditi') });
+        const nobody = await refusedCall(q, 'add_relative', { base_id: db.person('arjun'), kind: 'child', given: 'New', other_parent_id: NOBODY });
+        const stranger = await refusedCall(q, 'add_relative', { base_id: db.person('arjun'), kind: 'child', given: 'New', other_parent_id: db.person('v_om') });
+        const himself = await refusedCall(q, 'add_relative', { base_id: db.person('arjun'), kind: 'child', given: 'New', other_parent_id: db.person('arjun') });
+        expect([notPartner.code, nobody.code, stranger.code, himself.code]).toEqual([BAD_REQUEST, BAD_REQUEST, BAD_REQUEST, BAD_REQUEST]);
+        // Naming someone whose profile he may edit, such as his sister, would otherwise make the two a couple, and so close family.
+        expect(new Set([notPartner.message, nobody.message, stranger.message, himself.message]).size).toBe(1);
+      }),
+    );
+    await unclaimed(['savitri'], () =>
       // Savitri has no account here, so the admin of her family may record a partner for her.
-      await db.admin('delete from person_claims where person_id = $1', [db.person('savitri')]);
-      await db.as(db.user('arjun'), async (q) => expect(await add(q, { base_id: db.person('savitri'), kind: 'partner', given: 'New' })).toMatch(/^[0-9a-f-]{36}$/));
-    });
+      db.as(db.user('arjun'), async (q) => expect(await add(q, { base_id: db.person('savitri'), kind: 'partner', given: 'New' })).toMatch(/^[0-9a-f-]{36}$/)),
+    );
   });
 });
 
 describe('step-parents', () => {
-  it('can be recorded by someone who may edit the child and act for the step-parent, and open nothing', async () => {
+  it('can be recorded by someone who may act for both the child and the step-parent, and open nothing', async () => {
+    await db.sandbox(async () => {
+      // Advik is a baby with no account. Arjun, an admin, records himself as his step-father.
+      await db.admin('delete from person_claims where person_id = $1', [db.person('advik')]);
+      await db.as(db.user('arjun'), async (q) => {
+        expect(await reads(q, 'contact', 'advik')).toBe(false);
+        await call(q, 'add_step_parent', { child_id: db.person('advik'), step_parent_id: db.person('arjun') });
+        expect(await q('select kind from parent_links where child_id = $1 and parent_id = $2', [db.person('advik'), db.person('arjun')])).toEqual([{ kind: 'step' }]);
+        expect(await reads(q, 'contact', 'advik')).toBe(false);
+        expect(await reads(q, 'personal', 'advik')).toBe(false);
+        // Not twice, not the other way round, and not a step-parent who has their own account.
+        expect((await refusedCall(q, 'add_step_parent', { child_id: db.person('advik'), step_parent_id: db.person('arjun') })).code).toBe(DENIED);
+        expect((await refusedCall(q, 'add_step_parent', { child_id: db.person('arjun'), step_parent_id: db.person('advik') })).code).toBe(DENIED);
+        expect((await refusedCall(q, 'add_step_parent', { child_id: db.person('advik'), step_parent_id: db.person('mahesh') })).code).toBe(DENIED);
+        expect((await refusedCall(q, 'add_step_parent', { child_id: db.person('advik'), step_parent_id: NOBODY })).code).toBe(DENIED);
+      });
+    });
+  });
+
+  it('cannot be given to someone with an account by anyone else', async () => {
     await db.as(db.user('arjun'), async (q) => {
-      // Arjun, an admin, records himself as step-father of Advik, a baby in his family.
-      expect(await reads(q, 'contact', 'advik')).toBe(false);
-      await call(q, 'add_step_parent', { child_id: db.person('advik'), step_parent_id: db.person('arjun') });
-      expect(await q('select kind from parent_links where child_id = $1 and parent_id = $2', [db.person('advik'), db.person('arjun')])).toEqual([{ kind: 'step' }]);
-      expect(await reads(q, 'contact', 'advik')).toBe(false);
-      expect(await reads(q, 'personal', 'advik')).toBe(false);
-      // Twice is refused, and so is a step-parent who has their own account.
-      expect((await refusedCall(q, 'add_step_parent', { child_id: db.person('advik'), step_parent_id: db.person('arjun') })).code).toBe(DENIED);
-      expect((await refusedCall(q, 'add_step_parent', { child_id: db.person('advik'), step_parent_id: db.person('mahesh') })).code).toBe(DENIED);
-      expect((await refusedCall(q, 'add_step_parent', { child_id: db.person('advik'), step_parent_id: NOBODY })).code).toBe(DENIED);
+      // Arjun may edit Rohit's profile, but Rohit has an account: nobody makes themselves his step-father.
+      expect((await refusedCall(q, 'add_step_parent', { child_id: db.person('rohit'), step_parent_id: db.person('arjun') })).code).toBe(DENIED);
     });
     await db.as(db.user('aditi'), async (q) => {
       expect((await refusedCall(q, 'add_step_parent', { child_id: db.person('advik'), step_parent_id: db.person('aditi') })).code).toBe(DENIED);

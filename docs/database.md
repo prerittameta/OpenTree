@@ -38,7 +38,7 @@ How near you stand to another person decides what you see of them, exactly as in
 | `unions` | Couples: only the fact that two people are one |
 | `union_details` | What else is known about a couple: married or not, the order among each partner's couples, the dates, and whether and how it ended |
 | `person_claims` | Which account has claimed which person |
-| `claim_holds` | Profiles that may not be claimed until someone with an account has agreed. No browser reads it |
+| `claim_holds` | For each relative added, the people with accounts whose agreement is needed before the profile can be claimed. Usually nobody. No browser reads it |
 
 **A person's details**, one table per group, so that each group can be shared separately:
 
@@ -157,9 +157,14 @@ Two more functions only read. They answer like tables, and exist because what th
 
 In practice: an admin can build out the part of the tree where nobody has an account yet, and any member can add their own parents, partner, brothers and sisters and children while those around them have no account. What cannot be done yet is anything that gives a new close relative to someone else who has an account: naming a second parent who has their own account, adding a second child once the first has an account, or adding a brother or sister of someone whose parents have accounts. Those need a way to ask the other person, which comes with invitations.
 
-One case is handled differently, so as not to give anyone away. If a person who gains a close relative has an account but is **outside the caller's tree**, a refusal would tell the caller that this person exists. So the addition goes through, and the new profile is put **on hold**: it cannot be claimed until that person has agreed. Only the project owner can lift a hold for now; invitations will need to ask the person.
+A refusal is only given when the caller can see both the person with the account and why that person would gain a relative. Otherwise a refusal would tell the caller something they cannot see: that a person exists outside their tree, or that someone they can see is the child of a parent they cannot. In those cases the addition goes through, and the new profile is put **on hold** for that person:
 
-The new person joins those of the same families that the caller belongs to. Nobody places a profile in a family they have no part in, and a relative who would end up in no family the caller belongs to is refused.
+- it cannot be claimed until they have agreed, since claiming is what would make an account close family to them;
+- until then it is not in their tree at all, so nobody can put a made-up relative, or words of their own, in front of someone who was never asked.
+
+Only the project owner can lift a hold for now; invitations will need to ask the person.
+
+The new person joins those of the same families that the caller belongs to. Nobody places a profile in a family they have no part in. Someone adding a relative of another person is refused whenever the new profile would end up in no family the caller belongs to, whether that other person is in a family the caller cannot see or in none.
 
 ## What is refused, whoever asks
 
@@ -188,7 +193,7 @@ The project owner can still do all of these with the secret key, which never goe
 
 The tests also loosen a rule on purpose and check that the comparison notices.
 
-An independent review tried to break the rules from the SQL alone, in three rounds on the first migration and one on the second. On the second it found that an order worked out from dates of birth lets someone who may change one sibling's date find another's hidden date; the third migration stores the order instead. A fresh reviewer then went through the third: setting the order could be made to fail in a way that printed the stored places, an admin could reorder children past ones they cannot see, and a refusal when adding a relative gave away a hidden relative with an account. The fourth migration closes those. What it found is fixed and each fix has a test: made-up relatives of people with accounts, a child's age inferred or changed through the birthday, a new profile placed in a family the caller has no part in or in no family at all, and row-count estimates that gave away values in rows the asker could not read. The last is why the tables keep no statistics about their contents, and why a later migration that adds a table or column must end with `select private.keep_no_statistics();`.
+An independent review tried to break the rules from the SQL alone, in three rounds on the first migration and one on the second. On the second it found that an order worked out from dates of birth lets someone who may change one sibling's date find another's hidden date; the third migration stores the order instead. A fresh reviewer then went through the third: setting the order could be made to fail in a way that printed the stored places, an admin could reorder children past ones they cannot see, and a refusal when adding a relative gave away a hidden relative with an account. The fourth migration closes those, and was itself reviewed three times by fresh reviewers before being applied; what those rounds found is fixed in it, and what was left is listed under "Decisions still open", items 21 to 21f. What it found is fixed and each fix has a test: made-up relatives of people with accounts, a child's age inferred or changed through the birthday, a new profile placed in a family the caller has no part in or in no family at all, and row-count estimates that gave away values in rows the asker could not read. The last is why the tables keep no statistics about their contents, and why a later migration that adds a table or column must end with `select private.keep_no_statistics();`.
 
 The same tests pass on Postgres 16, 17 and 19.
 
@@ -235,7 +240,7 @@ The project owner decided these on 13 December 2026. The second migration, `2026
 2. **Someone who shares a family space with both partners can see that a marriage ended, but not how.** How it ended, by divorce or separation, stays visible only to the two partners and the people both chose, that is, those both let see their *Age and blood group*.
 
 3. **Only a parent or one of the siblings may set the order of siblings. A family admin may not.** The parent and the children are close family to every one of the children, so they see them all; an admin may not see every child.
-4. **A new profile is put on hold** when it is added next to someone who has an account and whom the person adding cannot see. It cannot be claimed until that person agrees.
+4. **A new profile is put on hold** when it is added next to someone who has an account and whom the person adding cannot see, or cannot see the reason for. It cannot be claimed until that person agrees, and until then they are not shown it.
 
 Confirmed with them:
 
@@ -280,5 +285,11 @@ Where the project had no rule, the stricter choice was made. Each of these is a 
 **For later slices**
 
 20. **Invitations.** Whoever claims a profile becomes close family to that profile's parents, children, partner and siblings. The rules above stop made-up relatives of people who have accounts, but an admin can still add relatives around profiles that have none. Claiming a profile should need a rule of its own, such as the agreement of the close relatives who do have accounts. A profile on hold (see "What can be changed from the browser") must stay unclaimable until the person it waits for has agreed.
-21. **An admin can tell which members have accounts**, because some changes are allowed only for profiles without one. Whoever may edit a profile with no account can also tell that it already has two parents, even if they cannot see them, because a third is refused.
+21. **Who has an account.** Anyone can tell whether a person they can see has an account, because adding a relative next to such a person is refused: an admin for the members of their family, a member for their own parent, partner, children and siblings.
+21a. **How many parents a profile has.** Whoever may act for a profile can tell it already has two parents by birth, even ones they cannot see, because a third is refused. This also lets a person a hold is waiting for notice that their child has gained a second recorded parent.
+21b. **A change nobody visible could have made.** A viewer who sees the order of siblings change, when none of the people they can see could have changed it, can infer that a child they cannot see exists and has an account.
+21c. **A profile on hold is still seen by others.** It is hidden from the person who was not asked, but someone who can see both still sees them as relatives, and the person not asked cannot object until the project owner acts. Refusing instead would give that person away to the one adding.
+21d. **A hold names only the accounts that exist when the relative is added.** If a close relative gets an account later, the hold does not know. Invitations must check again when a profile is claimed.
+21e. **A child with no place.** No place among siblings means none has been set. After a tree is loaded in bulk, that means no year of birth was recorded for that child.
+21f. **A direct database connection as a signed-in account** is not something a browser can open. If one were ever handed out, it could read counters that give away more than the rules allow.
 22. **Rough totals.** A signed-in account can learn roughly how many rows a table holds in all, though nothing about what is in them.

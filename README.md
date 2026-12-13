@@ -4,6 +4,8 @@ A family tree for Indian families. It remembers how everyone is related, names e
 
 This is the Phase 0 prototype: it runs in the browser with no account and no server, and saves to the browser's own storage. It opens on a made-up family of 58 people, the Sharmas and the Mishras, joined by one marriage.
 
+Phase 1 has begun underneath it: the database that will hold the tree on a server, with rules that let each relative read only what the privacy levels allow. The app does not use it yet. [The database and who may read it](docs/database.md) explains it in plain words.
+
 ## Run it
 
 You need Node.js 20.19 or newer, or 22.12 or newer.
@@ -16,7 +18,7 @@ npm run dev
 Open the address it prints. To try it on a phone on the same Wi-Fi, run `npm run dev -- --host` and open the network address.
 
 ```bash
-npm test         # kinship, layout, privacy, editing and theme rules
+npm test         # kinship, layout, privacy, editing and theme rules, and the database's access rules
 npm run build    # type-check and build into dist/
 ```
 
@@ -48,6 +50,10 @@ React, TypeScript and Vite. The only other things shipped to the browser are two
 | `src/styles.css` | Layout and type. It names colours from `tokens.css` and holds none of its own |
 | `src/data/sample.ts` | The sample family |
 | `src/components/` | The canvas, the profile panel and the bars |
+| `supabase/migrations/` | The database: its tables and the rules for who may read and change them |
+| `src/db/` | Tests that run those rules in a database inside the test process and compare them with `src/lib/privacy.ts` |
+| `scripts/check-hosted.mjs` | Asks the hosted database for everything without signing in, and expects nothing back |
+| `docs/database.md` | The tables and how each privacy level is enforced |
 
 ### Changing a colour
 
@@ -59,7 +65,7 @@ Relation names live in `src/data/kinshipTerms.ts` as a table keyed by the chain 
 
 ## Where this is going
 
-1. **One family.** Accounts, a server, and profiles that a relative claims by invitation.
+1. **One family.** Accounts, a server, and profiles that a relative claims by invitation. The database and its access rules are in place; sign-in, loading the tree from the server and invitations are next.
 2. **Connect.** Linking families with the agreement of both sides, guest lists for invitations, reminders.
 3. **Memories.** Stories, voice recordings, GEDCOM import and export.
 4. **Open up.** An encrypted vault for documents, more families, a guide to hosting your own copy.

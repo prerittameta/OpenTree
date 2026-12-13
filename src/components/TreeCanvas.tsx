@@ -1,0 +1,363 @@
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import type { Lang, TreeData } from '../types';
+import { fullName, isDeceased, yearOf, type Graph } from '../lib/graph';
+import { shortLabel, type Kinship } from '../lib/kinship';
+import { AVATAR, AVATAR_CY, CARD_H, CARD_W, type Layout } from '../lib/layout';
+import { canSee } from '../lib/privacy';
+import { familyTextColor, ringColors } from '../lib/theme';
+import { Avatar } from './Avatar';
+
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface CanvasHandle {
+  /** Show the whole tree. */
+  fit(animate?: boolean): void;
+  /** Centre on one person. */
+  focus(id: string, animate?: boolean): void;
+  /** Show a group of people, such as the path between two relatives. */
+  frame(ids: string[]): void;
+  zoomBy(factor: number): void;
+}
+
+interface Props {
+  data: TreeData;
+  graph: Graph;
+  layout: Layout;
+  viewerId: string;
+  kin: Map<string, Kinship>;
+  lang: Lang;
+  selectedId: string | null;
+  /** The relation being shown, drawn as a lit path. */
+  path: Kinship | null;
+  /** The first person chosen while picking two people to compare. */
+  pickedId: string | null;
+  insets: Insets;
+  onPick(id: string): void;
+  onBackground(): void;
+}
+
+const MIN_ZOOM = 0.12;
+const MAX_ZOOM = 2.2;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+const GENERATIONS: Record<number, string> = {
+  [-3]: 'Great-grandparents',
+  [-2]: 'Grandparents',
+  [-1]: 'Parents',
+  1: 'Children',
+  2: 'Grandchildren',
+  3: 'Great-grandchildren',
+};
+
+export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(props, ref) {
+  const { data, graph, layout, viewerId, kin, lang, selectedId, path, pickedId, onPick, onBackground } = props;
+
+  const wrap = useRef<HTMLDivElement>(null);
+  const world = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLDivElement>(null);
+  const view = useRef({ x: 0, y: 0, k: 1 });
+  const frameId = useRef(0);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const dragged = useRef(false);
+  const insets = useRef(props.insets);
+  insets.current = props.insets;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+
+  const apply = useCallback(() => {
+    const { x, y, k } = view.current;
+    if (!wrap.current || !world.current || !rail.current) return;
+    world.current.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+    rail.current.style.transform = `translateY(${y}px)`;
+    rail.current.style.setProperty('--k', String(k));
+    let dot = 38 * k;
+    while (dot < 24) dot *= 2;
+    wrap.current.style.backgroundSize = `${dot}px ${dot}px`;
+    wrap.current.style.backgroundPosition = `${x}px ${y}px`;
+  }, []);
+
+  /** Centre of the part of the canvas not covered by the panel or bars. */
+  const visibleCentre = useCallback(() => {
+    const el = wrap.current!;
+    const { top, right, bottom, left } = insets.current;
+    return {
+      x: left + (el.clientWidth - left - right) / 2,
+      y: top + (el.clientHeight - top - bottom) / 2,
+      w: Math.max(120, el.clientWidth - left - right),
+      h: Math.max(120, el.clientHeight - top - bottom),
+    };
+  }, []);
+
+  const moveTo = useCallback(
+    (cx: number, cy: number, k: number, animate = true) => {
+      cancelAnimationFrame(frameId.current);
+      const anchor = visibleCentre();
+      const target = clamp(k, MIN_ZOOM, MAX_ZOOM);
+      const start = { ...view.current };
+      const from = { x: (anchor.x - start.x) / start.k, y: (anchor.y - start.y) / start.k };
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const duration = animate && !still ? 750 : 0;
+      const began = performance.now();
+
+      const step = (now: number) => {
+        const t = duration ? Math.min(1, (now - began) / duration) : 1;
+        const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        const zoom = start.k * Math.pow(target / start.k, e);
+        view.current = {
+          k: zoom,
+          x: anchor.x - (from.x + (cx - from.x) * e) * zoom,
+          y: anchor.y - (from.y + (cy - from.y) * e) * zoom,
+        };
+        apply();
+        if (t < 1) frameId.current = requestAnimationFrame(step);
+      };
+      step(began);
+    },
+    [apply, visibleCentre],
+  );
+
+  const frameBox = useCallback(
+    (box: { minX: number; minY: number; maxX: number; maxY: number }, maxZoom: number, animate = true) => {
+      const area = visibleCentre();
+      const pad = 56;
+      const k = Math.min((area.w - pad) / (box.maxX - box.minX), (area.h - pad) / (box.maxY - box.minY), maxZoom);
+      moveTo((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2, k, animate);
+    },
+    [moveTo, visibleCentre],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      fit(animate = true) {
+        const b = layoutRef.current.bounds;
+        frameBox({ ...b, minY: b.minY - 90 }, 1, animate);
+      },
+      focus(id, animate = true) {
+        const card = layoutRef.current.cards.get(id);
+        if (!card) return;
+        const k = view.current.k < 0.7 ? 0.95 : Math.min(view.current.k, 1.3);
+        moveTo(card.x + CARD_W / 2, card.y + CARD_H / 2, k, animate);
+      },
+      frame(ids) {
+        const cards = ids.map((id) => layoutRef.current.cards.get(id)).filter((c) => !!c);
+        if (!cards.length) return;
+        frameBox(
+          {
+            minX: Math.min(...cards.map((c) => c.x)),
+            minY: Math.min(...cards.map((c) => c.y)),
+            maxX: Math.max(...cards.map((c) => c.x)) + CARD_W,
+            maxY: Math.max(...cards.map((c) => c.y)) + CARD_H,
+          },
+          1.05,
+        );
+      },
+      zoomBy(factor) {
+        const anchor = visibleCentre();
+        const { x, y, k } = view.current;
+        moveTo((anchor.x - x) / k, (anchor.y - y) / k, k * factor);
+      },
+    }),
+    [frameBox, moveTo, visibleCentre],
+  );
+
+  // Drag to pan, pinch or scroll to zoom.
+  useEffect(() => {
+    const el = wrap.current!;
+
+    const zoomAt = (sx: number, sy: number, factor: number) => {
+      const { x, y, k } = view.current;
+      const next = clamp(k * factor, MIN_ZOOM, MAX_ZOOM);
+      view.current = { k: next, x: sx - ((sx - x) / k) * next, y: sy - ((sy - y) / k) * next };
+    };
+
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (pointers.current.size === 0) dragged.current = false;
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      cancelAnimationFrame(frameId.current);
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const last = pointers.current.get(e.pointerId);
+      if (!last) return;
+      const rect = el.getBoundingClientRect();
+      if (pointers.current.size === 1) {
+        const dx = e.clientX - last.x;
+        const dy = e.clientY - last.y;
+        if (!dragged.current && Math.hypot(dx, dy) < 4) return;
+        dragged.current = true;
+        el.classList.add('is-dragging');
+        view.current.x += dx;
+        view.current.y += dy;
+      } else if (pointers.current.size === 2) {
+        const other = [...pointers.current.entries()].find(([id]) => id !== e.pointerId)![1];
+        const before = Math.hypot(last.x - other.x, last.y - other.y);
+        const after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        dragged.current = true;
+        view.current.x += (e.clientX - last.x) / 2;
+        view.current.y += (e.clientY - last.y) / 2;
+        if (before > 0) zoomAt((e.clientX + other.x) / 2 - rect.left, (e.clientY + other.y) / 2 - rect.top, after / before);
+      }
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      apply();
+    };
+
+    const onUp = (e: PointerEvent) => {
+      pointers.current.delete(e.pointerId);
+      if (pointers.current.size === 0) el.classList.remove('is-dragging');
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      cancelAnimationFrame(frameId.current);
+      const rect = el.getBoundingClientRect();
+      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0016)));
+      apply();
+    };
+
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [apply]);
+
+  const onPath = useMemo(() => new Set(path?.people ?? []), [path]);
+
+  const pathSegments = useMemo(() => {
+    if (!path) return [];
+    const centre = (id: string) => {
+      const c = layout.cards.get(id);
+      return c ? { x: c.x + CARD_W / 2, y: c.y + AVATAR_CY } : null;
+    };
+    const out: string[] = [];
+    path.edges.forEach((edge, i) => {
+      const a = path.people[i];
+      const b = path.people[i + 1];
+      if (edge === 'spouse') {
+        const ca = centre(a);
+        const cb = centre(b);
+        if (ca && cb) out.push(`M${ca.x},${ca.y}L${cb.x},${cb.y}`);
+        return;
+      }
+      const child = edge === 'up' ? a : b;
+      const parent = edge === 'up' ? b : a;
+      const link = layout.childLinks.get(child);
+      const cp = centre(parent);
+      if (!link || !cp) return;
+      out.push(link.d);
+      if (link.parents.length === 2) out.push(`M${link.from.x},${link.from.y}L${cp.x},${cp.y}`);
+    });
+    return out;
+  }, [path, layout]);
+
+  const viewerGen = layout.cards.get(viewerId)?.gen ?? 0;
+  const viewerIsMe = viewerId === data.meId;
+  const viewer = graph.byId.get(viewerId);
+
+  return (
+    <div
+      ref={wrap}
+      className={`canvas${path ? ' has-path' : ''}`}
+      onClick={(e) => {
+        if (!dragged.current && e.target === e.currentTarget) onBackground();
+      }}
+    >
+      <div ref={world} className="world">
+        <svg className="links" width="1" height="1" aria-hidden="true">
+          {layout.couples.map((c) => (
+            <g key={c.key} className={path && onPath.has(c.a) && onPath.has(c.b) ? '' : 'fades'}>
+              <path className="link link-couple" d={`M${c.from.x},${c.from.y}L${c.to.x},${c.to.y}`} />
+              <rect className="knot" x={c.knot.x - 4.5} y={c.knot.y - 4.5} width="9" height="9" transform={`rotate(45 ${c.knot.x} ${c.knot.y})`} />
+            </g>
+          ))}
+          {[...layout.childLinks.values()].map((l) => (
+            <path key={l.childId} className={`link fades${l.far ? ' link-far' : ''}`} d={l.d} />
+          ))}
+          {pathSegments.map((d, i) => (
+            <path key={`${path!.from}-${path!.to}-${i}`} className="link-lit-under" d={d} />
+          ))}
+          {pathSegments.map((d, i) => (
+            <path key={`${path!.from}-${path!.to}-${i}`} className="link-lit" d={d} />
+          ))}
+        </svg>
+
+        {layout.labels.map((label) => {
+          const family = data.families.find((f) => f.id === label.familyId);
+          if (!family) return null;
+          return (
+            <div key={family.id} className="tree-label" style={{ transform: `translate(${label.x}px, ${label.y - 92}px)` }}>
+              <span style={{ color: familyTextColor(family.color) }}>{/family$/i.test(family.name) ? family.name : `${family.name} family`}</span>
+              {family.nativeName && <span className="tree-label-native">{family.nativeName}</span>}
+            </div>
+          );
+        })}
+
+        {data.people.map((p) => {
+          const pos = layout.cards.get(p.id);
+          if (!pos) return null;
+          const visible = canSee(data, graph, viewerId, p, 'identity');
+          const k = kin.get(p.id);
+          const years =
+            visible && isDeceased(p) && canSee(data, graph, viewerId, p, 'personal')
+              ? [yearOf(p.birthDate), yearOf(p.deathDate)].map((y) => y ?? '?').join(' – ')
+              : null;
+          const classes = [
+            'card',
+            p.id === selectedId && 'is-selected',
+            p.id === viewerId && 'is-viewer',
+            p.id === pickedId && 'is-picked',
+            path && (onPath.has(p.id) ? 'is-on-path' : 'is-dim'),
+          ]
+            .filter(Boolean)
+            .join(' ');
+          const relation = shortLabel(k, lang);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              className={classes}
+              style={{ transform: `translate(${pos.x}px, ${pos.y}px)`, width: CARD_W, height: CARD_H }}
+              aria-label={visible ? `${fullName(p)}${k?.en ? `, ${k.en}` : ''}` : 'Private profile'}
+              onClick={() => {
+                if (!dragged.current) onPick(p.id);
+              }}
+            >
+              <Avatar person={p} size={AVATAR} hidden={!visible} colors={ringColors(p, data.families)} />
+              <span className="card-name">{visible ? p.given || 'Unnamed' : 'Private'}</span>
+              <span className="card-sub">{visible ? (years ?? p.surname) : 'Family only'}</span>
+              {relation && <span className="card-rel">{relation}</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      <div ref={rail} className="rail" aria-hidden="true">
+        {layout.rows.map((row) => {
+          const diff = row.gen - viewerGen;
+          const text = diff === 0 ? (viewerIsMe ? 'You' : (viewer?.given ?? '')) : GENERATIONS[diff];
+          if (!text) return null;
+          return (
+            <span key={row.gen} className={`rail-label${diff === 0 ? ' is-own' : ''}`} style={{ top: `calc(var(--k) * ${row.y - 16}px)` }}>
+              {text}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+});

@@ -1,0 +1,314 @@
+import type { TreeData } from '../types';
+import { dateValue, pairKey, parentKey, type Graph } from './graph';
+
+export const CARD_W = 148;
+export const CARD_H = 172;
+export const AVATAR = 76;
+/** Distance from the top of a card to the centre of its photo. */
+export const AVATAR_CY = 46;
+const PARTNER_GAP = 26;
+const SIBLING_GAP = 44;
+const TREE_GAP = 150;
+export const ROW_H = 278;
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+export interface CardPos extends Pt {
+  id: string;
+  gen: number;
+}
+
+export interface CoupleLink {
+  key: string;
+  a: string;
+  b: string;
+  from: Pt;
+  to: Pt;
+  /** Where the children's lines start. */
+  knot: Pt;
+}
+
+export interface ChildLink {
+  childId: string;
+  parents: string[];
+  from: Pt;
+  to: Pt;
+  d: string;
+  /** The child sits beside a spouse in another branch, so the line travels to reach them. */
+  far: boolean;
+}
+
+export interface TreeLabel {
+  familyId: string | undefined;
+  x: number;
+  y: number;
+}
+
+export interface Layout {
+  cards: Map<string, CardPos>;
+  couples: CoupleLink[];
+  childLinks: Map<string, ChildLink>;
+  rows: { gen: number; y: number }[];
+  labels: TreeLabel[];
+  bounds: { minX: number; minY: number; maxX: number; maxY: number };
+}
+
+/** People joined by marriage, laid out side by side as one unit. */
+interface Block {
+  id: number;
+  members: string[];
+  order: string[];
+  /** The member whose parents this block hangs under. */
+  anchor?: string;
+  parent?: Block;
+  kids: Block[];
+  width: number;
+  kidsWidth: number;
+}
+
+function blockWidth(b: Block) {
+  return b.order.length * CARD_W + (b.order.length - 1) * PARTNER_GAP;
+}
+
+export function computeLayout(data: TreeData, g: Graph): Layout {
+  const ids = data.people.map((p) => p.id);
+  const birth = (id: string) => dateValue(g.byId.get(id)?.birthDate) ?? Infinity;
+
+  // 1. Blocks: everyone connected through marriages.
+  const blockOf = new Map<string, Block>();
+  const blocks: Block[] = [];
+  for (const id of ids) {
+    if (blockOf.has(id)) continue;
+    const block: Block = { id: blocks.length, members: [], order: [], kids: [], width: 0, kidsWidth: 0 };
+    const stack = [id];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (blockOf.has(cur)) continue;
+      blockOf.set(cur, block);
+      block.members.push(cur);
+      stack.push(...(g.partners.get(cur) ?? []));
+    }
+    blocks.push(block);
+  }
+
+  // 2. Generations: a child sits one row below its parents, partners share a row.
+  const gen = new Map(ids.map((id) => [id, 0]));
+  const limit = ids.length + 5;
+  for (let pass = 0, changed = true; changed && pass < limit; pass++) {
+    changed = false;
+    for (const id of ids) {
+      for (const parent of g.parents.get(id)!) {
+        if (gen.get(id)! < gen.get(parent)! + 1) {
+          gen.set(id, gen.get(parent)! + 1);
+          changed = true;
+        }
+      }
+    }
+    for (const b of blocks) {
+      const row = Math.max(...b.members.map((m) => gen.get(m)!));
+      for (const m of b.members) {
+        if (gen.get(m) !== row) {
+          gen.set(m, row);
+          changed = true;
+        }
+      }
+    }
+  }
+  // Pull ancestors down so no parent floats rows above their children.
+  for (let pass = 0, changed = true; changed && pass < limit; pass++) {
+    changed = false;
+    for (const b of blocks) {
+      const kids = b.members.flatMap((m) => g.children.get(m)!);
+      if (!kids.length) continue;
+      const want = Math.min(...kids.map((k) => gen.get(k)!)) - 1;
+      if (want > gen.get(b.members[0])!) {
+        for (const m of b.members) gen.set(m, want);
+        changed = true;
+      }
+    }
+  }
+
+  // 3. Hang each block under the parents of one of its members.
+  for (const b of blocks) {
+    const born = b.members.filter((m) => g.parents.get(m)!.length > 0);
+    b.anchor = born.find((m) => g.byId.get(m)!.gender === 'm') ?? born[0];
+    if (b.anchor) b.parent = blockOf.get(g.parents.get(b.anchor)![0]);
+  }
+  for (const b of blocks) {
+    const seen = new Set<Block>([b]);
+    for (let up = b.parent; up; up = up.parent) {
+      if (seen.has(up)) {
+        b.parent = undefined;
+        b.anchor = undefined;
+        break;
+      }
+      seen.add(up);
+    }
+  }
+  for (const b of blocks) b.parent?.kids.push(b);
+
+  const rootOf = (b: Block) => {
+    let r = b;
+    while (r.parent) r = r.parent;
+    return r;
+  };
+  const sizeOf = (b: Block): number => b.members.length + b.kids.reduce((n, k) => n + sizeOf(k), 0);
+
+  // 4. A partner whose own parents are in another tree joins two families.
+  // Keep that couple on the right edge of its tree and put the other tree next to it.
+  const pullRight = new Set<Block>();
+  const pullLeft = new Set<Block>();
+  const joiner = new Set<string>();
+  const guestsOf = new Map<Block, Block[]>();
+  const isGuest = new Set<Block>();
+  for (const b of blocks) {
+    for (const m of b.members) {
+      if (m === b.anchor || !g.parents.get(m)!.length) continue;
+      const home = blockOf.get(g.parents.get(m)![0])!;
+      const hostRoot = rootOf(b);
+      const guestRoot = rootOf(home);
+      if (hostRoot === guestRoot) continue;
+      joiner.add(m);
+      for (let up: Block | undefined = b; up; up = up.parent) pullRight.add(up);
+      for (let up: Block | undefined = home; up; up = up.parent) pullLeft.add(up);
+      guestsOf.set(hostRoot, [...(guestsOf.get(hostRoot) ?? []), guestRoot]);
+      isGuest.add(guestRoot);
+    }
+  }
+
+  const roots = blocks.filter((b) => !b.parent).sort((a, b) => sizeOf(b) - sizeOf(a));
+  const treeOrder: Block[] = [];
+  const placedRoot = new Set<Block>();
+  const visit = (root: Block) => {
+    if (placedRoot.has(root)) return;
+    placedRoot.add(root);
+    treeOrder.push(root);
+    for (const guest of guestsOf.get(root) ?? []) visit(guest);
+  };
+  for (const r of roots) if (!isGuest.has(r)) visit(r);
+  for (const r of roots) visit(r);
+
+  // 5. Order partners inside a block and children under it.
+  const unionOrder = new Map(g.unions.map((u, i) => [u.key, dateValue(u.marriedOn) ?? 99999999 + i]));
+  for (const b of blocks) {
+    const m = b.members;
+    if (m.length === 1) {
+      b.order = [...m];
+    } else if (m.length === 2) {
+      const [p, q] = m;
+      if (joiner.has(p) !== joiner.has(q)) b.order = joiner.has(p) ? [q, p] : [p, q];
+      else if (g.byId.get(p)!.gender === 'f' && g.byId.get(q)!.gender !== 'f') b.order = [q, p];
+      else b.order = [p, q];
+    } else {
+      const inBlock = (id: string) => g.partners.get(id)!.filter((x) => m.includes(x));
+      const hub = [...m].sort((x, y) => inBlock(y).length - inBlock(x).length || (x === b.anchor ? -1 : y === b.anchor ? 1 : 0))[0];
+      const spouses = inBlock(hub).sort((x, y) => unionOrder.get(pairKey(hub, x))! - unionOrder.get(pairKey(hub, y))!);
+      const rest = m.filter((x) => x !== hub && !spouses.includes(x));
+      b.order = [spouses[0], hub, ...spouses.slice(1), ...rest];
+    }
+  }
+
+  const pull = (b: Block) => (pullLeft.has(b) ? -1 : 0) + (pullRight.has(b) ? 1 : 0);
+  for (const b of blocks) {
+    const slot = (kid: Block) => {
+      const ps = g.parents.get(kid.anchor!)!.map((p) => b.order.indexOf(p));
+      return ps.reduce((s, i) => s + i, 0) / ps.length;
+    };
+    b.kids.sort((x, y) => slot(x) - slot(y) || pull(x) - pull(y) || birth(x.anchor!) - birth(y.anchor!));
+  }
+
+  // 6. Widths bottom-up, positions top-down.
+  const measured = new Set<Block>();
+  const measure = (b: Block): number => {
+    if (measured.has(b)) return b.width;
+    measured.add(b);
+    b.kidsWidth = b.kids.reduce((w, k) => w + measure(k), 0) + Math.max(0, b.kids.length - 1) * SIBLING_GAP;
+    b.width = Math.max(blockWidth(b), b.kidsWidth);
+    return b.width;
+  };
+
+  const cards = new Map<string, CardPos>();
+  const place = (b: Block, left: number) => {
+    const start = left + (b.width - blockWidth(b)) / 2;
+    b.order.forEach((id, i) => {
+      cards.set(id, { id, x: start + i * (CARD_W + PARTNER_GAP), y: gen.get(id)! * ROW_H, gen: gen.get(id)! });
+    });
+    let x = left + (b.width - b.kidsWidth) / 2;
+    for (const kid of b.kids) {
+      place(kid, x);
+      x += kid.width + SIBLING_GAP;
+    }
+  };
+
+  const labels: TreeLabel[] = [];
+  let cursor = 0;
+  for (const root of treeOrder) {
+    measure(root);
+    place(root, cursor);
+    const first = cards.get(root.order[0])!;
+    labels.push({
+      familyId: root.order.map((id) => g.byId.get(id)!.families[0]).find(Boolean),
+      x: cursor + root.width / 2,
+      y: first.y,
+    });
+    cursor += root.width + TREE_GAP;
+  }
+
+  // 7. Lines.
+  const centre = (id: string): Pt => {
+    const c = cards.get(id)!;
+    return { x: c.x + CARD_W / 2, y: c.y + AVATAR_CY };
+  };
+
+  const couples: CoupleLink[] = [];
+  const knots = new Map<string, Pt>();
+  for (const u of g.unions) {
+    if (!cards.has(u.a) || !cards.has(u.b)) continue;
+    const [l, r] = centre(u.a).x <= centre(u.b).x ? [centre(u.a), centre(u.b)] : [centre(u.b), centre(u.a)];
+    const knot = { x: (l.x + r.x) / 2, y: Math.max(l.y, r.y) };
+    knots.set(u.key, knot);
+    couples.push({
+      key: u.key,
+      a: u.a,
+      b: u.b,
+      from: { x: l.x + AVATAR / 2 + 5, y: l.y },
+      to: { x: r.x - AVATAR / 2 - 5, y: r.y },
+      knot,
+    });
+  }
+
+  const childLinks = new Map<string, ChildLink>();
+  for (const id of ids) {
+    const parents = g.parents.get(id)!.filter((p) => cards.has(p));
+    const card = cards.get(id);
+    if (!parents.length || !card) continue;
+    const knot = knots.get(parentKey(parents));
+    const parentRow = Math.max(...parents.map((p) => cards.get(p)!.y));
+    const from = knot ?? { x: cards.get(parents[0])!.x + CARD_W / 2, y: parentRow + CARD_H - 4 };
+    const to = { x: card.x + CARD_W / 2, y: card.y - 2 };
+    const drop = Math.max(from.y, parentRow + CARD_H + 2);
+    const reach = (to.y - drop) * 0.62;
+    const d =
+      to.y > drop
+        ? `M${from.x},${from.y}L${from.x},${drop}C${from.x},${drop + reach} ${to.x},${to.y - reach} ${to.x},${to.y}`
+        : `M${from.x},${from.y}L${to.x},${to.y}`;
+    childLinks.set(id, { childId: id, parents, from, to, d, far: blockOf.get(id)!.anchor !== id });
+  }
+
+  const all = [...cards.values()];
+  const bounds = all.length
+    ? {
+        minX: Math.min(...all.map((c) => c.x)),
+        minY: Math.min(...all.map((c) => c.y)),
+        maxX: Math.max(...all.map((c) => c.x)) + CARD_W,
+        maxY: Math.max(...all.map((c) => c.y)) + CARD_H,
+      }
+    : { minX: 0, minY: 0, maxX: CARD_W, maxY: CARD_H };
+
+  const rows = [...new Set(all.map((c) => c.gen))].sort((a, b) => a - b).map((n) => ({ gen: n, y: n * ROW_H }));
+
+  return { cards, couples, childLinks, rows, labels, bounds };
+}

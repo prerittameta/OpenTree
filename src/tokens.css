@@ -1,0 +1,175 @@
+/*
+ * Every colour in Open Tree lives in this file and nowhere else.
+ *
+ * The first block is the light theme, "Haldi and peacock". The second block
+ * gives each of those names its dark value, in the same order. The third block
+ * holds the few colours that are the same in both themes.
+ *
+ * src/lib/theme.ts decides which theme is on, and App.tsx puts it on <html>
+ * as data-theme. With nothing set the page is light.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* The tree */
+  --canvas: #fbf4dc;
+  --canvas-dot: rgba(20, 48, 44, 0.2);
+  --text: #14302c;
+  --text-soft: #5d736e;
+  --relation: #0c6b62;
+  --you-bg: #0c6b62;
+  --you-text: #fbf4dc;
+  --focus: #0c6b62;
+  --link: #c2a766;
+  --link-couple: #c2a766;
+  --link-far: #1f9e8f;
+  --knot: #e08a00;
+  --path: #0c6b62;
+  --path-glow: rgba(224, 138, 0, 0.95);
+  --path-under: rgba(224, 138, 0, 0.42);
+  --ring-selected: #14302c;
+  --ring-picked: #e08a00;
+  --ring-none: rgba(20, 48, 44, 0.3);
+  --avatar-locked: #41534f;
+  --garland-deep: #ea7d00;
+  --garland-bright: #f8b90a;
+  --rail-bg: rgba(255, 253, 245, 0.86);
+  --rail-text: #5d736e;
+
+  /* Family colours: the ring round a photo, and the family's name on the canvas */
+  --family-marigold: #e08a00;
+  --family-marigold-text: #a35f00;
+  --family-teal: #1f9e8f;
+  --family-teal-text: #14776c;
+
+  /* Bars that float over the tree */
+  --bar-bg: rgba(255, 253, 245, 0.92);
+  --bar-border: rgba(20, 48, 44, 0.16);
+  --bar-border-hover: rgba(20, 48, 44, 0.45);
+  --bar-placeholder: #5d736e;
+  --bar-text-soft: rgba(20, 48, 44, 0.8);
+  --bar-step-word: #5d736e;
+  --bar-underline: rgba(20, 48, 44, 0.4);
+  --main-button: #0c6b62;
+  --main-button-on: #14302c;
+  --main-button-text: #fbf4dc;
+  --ribbon-border: #1f9e8f;
+  --compare-border: rgba(12, 107, 98, 0.45);
+  --brand-tile: #0c6b62;
+
+  /* Paper: the profile, the menus and notices */
+  --paper: #fffdf5;
+  --paper-dim: #f4eeda;
+  --paper-edge: rgba(20, 48, 44, 0.1);
+  --ink: #14302c;
+  --ink-soft: #5a706b;
+  --sheet-shadow: rgba(20, 48, 44, 0.2);
+  --panel-shadow: rgba(20, 48, 44, 0.22);
+  --rule: rgba(20, 48, 44, 0.14);
+  --chip-border: rgba(20, 48, 44, 0.22);
+  --sheet-input-border: rgba(20, 48, 44, 0.25);
+  --control-border: rgba(20, 48, 44, 0.3);
+  --dashed-border: rgba(20, 48, 44, 0.4);
+  --control-bg: #ffffff;
+  --field-bg: #ffffff;
+  --primary: #0c6b62;
+  --primary-hover: #0a5a52;
+  --primary-text: #fffdf5;
+  --paper-link: #0c6b62;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* The tree */
+  --canvas: #0e3b36;
+  --canvas-dot: rgba(250, 244, 227, 0.1);
+  --text: #faf4e3;
+  --text-soft: rgba(250, 244, 227, 0.6);
+  --relation: #ffd35c;
+  --you-bg: #f4a300;
+  --you-text: #0a2c29;
+  --focus: #ffd35c;
+  --link: rgba(255, 211, 92, 0.5);
+  --link-couple: rgba(250, 244, 227, 0.55);
+  --link-far: rgba(69, 194, 177, 0.8);
+  --knot: #f4a300;
+  --path: #ffd35c;
+  --path-glow: rgba(244, 163, 0, 0.95);
+  --path-under: transparent;
+  --ring-selected: #faf4e3;
+  --ring-picked: #ffd35c;
+  --ring-none: rgba(250, 244, 227, 0.5);
+  --avatar-locked: #0a2c29;
+  --garland-deep: #f08a00;
+  --garland-bright: #ffd35c;
+  --rail-bg: rgba(10, 44, 41, 0.82);
+  --rail-text: rgba(250, 244, 227, 0.72);
+
+  /* Family colours */
+  --family-marigold: #f4a300;
+  --family-marigold-text: #f4a300;
+  --family-teal: #45c2b1;
+  --family-teal-text: #45c2b1;
+
+  /* Bars that float over the tree */
+  --bar-bg: rgba(10, 44, 41, 0.88);
+  --bar-border: rgba(250, 244, 227, 0.16);
+  --bar-border-hover: rgba(250, 244, 227, 0.45);
+  --bar-placeholder: rgba(250, 244, 227, 0.55);
+  --bar-text-soft: rgba(250, 244, 227, 0.8);
+  --bar-step-word: rgba(250, 244, 227, 0.62);
+  --bar-underline: rgba(250, 244, 227, 0.4);
+  --main-button: #f4a300;
+  --main-button-on: #faf4e3;
+  --main-button-text: #0a2c29;
+  --ribbon-border: #45c2b1;
+  --compare-border: rgba(255, 211, 92, 0.45);
+  --brand-tile: #0e3b36;
+
+  /* Paper */
+  --paper: #faf4e3;
+  --paper-dim: #efe6cc;
+  --paper-edge: transparent;
+  --ink: #1c2a27;
+  --ink-soft: #586661;
+  --sheet-shadow: rgba(4, 22, 20, 0.5);
+  --panel-shadow: rgba(4, 22, 20, 0.55);
+  --rule: rgba(28, 42, 39, 0.14);
+  --chip-border: rgba(28, 42, 39, 0.22);
+  --sheet-input-border: rgba(28, 42, 39, 0.25);
+  --control-border: rgba(28, 42, 39, 0.3);
+  --dashed-border: rgba(28, 42, 39, 0.4);
+  --control-bg: #fffaf0;
+  --field-bg: #fffdf6;
+  --primary: #0e3b36;
+  --primary-hover: #17544d;
+  --primary-text: #faf4e3;
+  --paper-link: #0e3b36;
+}
+
+/* The same in both themes */
+:root {
+  /* The red cloth spine of the ledger, and the red used for warnings */
+  --kumkum: #b1232d;
+  --spine-stitch: rgba(250, 244, 227, 0.75);
+  --sheet-input-bg: #ffffff;
+  --icon-hover: rgba(128, 128, 128, 0.18);
+
+  /* The logo */
+  --brand-branch: #f4a300;
+  --brand-leaf: #faf4e3;
+  --brand-leaf-teal: #45c2b1;
+
+  /* Initials on a photo-less face, and the tints behind them */
+  --avatar-text: #faf4e3;
+  --tint-1: #7a2e4d;
+  --tint-2: #2f4b7c;
+  --tint-3: #8a4b1e;
+  --tint-4: #4a5d23;
+  --tint-5: #5b3a82;
+  --tint-6: #9b2c2c;
+  --tint-7: #1f6f78;
+  --tint-8: #6b4423;
+}

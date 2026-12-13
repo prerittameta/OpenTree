@@ -1,0 +1,230 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Lang, Person, TreeData } from '../types';
+import { fullName, type Graph } from '../lib/graph';
+import { canSee } from '../lib/privacy';
+import { THEME_LABEL, THEME_SETTINGS, ringColors, type ThemeSetting } from '../lib/theme';
+import { Avatar } from './Avatar';
+import { BrandMark, Icon } from './Icon';
+
+interface Props {
+  data: TreeData;
+  graph: Graph;
+  viewerId: string;
+  lang: Lang;
+  theme: ThemeSetting;
+  comparing: boolean;
+  onSelect(id: string): void;
+  onViewAs(id: string): void;
+  onCompare(): void;
+  onLang(lang: Lang): void;
+  onTheme(theme: ThemeSetting): void;
+  onExport(): void;
+  onImport(file: File): void;
+  onReset(): void;
+  onNew(): void;
+}
+
+function matches(p: Person, query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return false;
+  return [p.given, p.surname, fullName(p), p.nativeName, p.nickname, p.maidenName].some((v) => v?.toLowerCase().includes(q));
+}
+
+/** A button with a small panel that closes on an outside tap or Escape. */
+function Popover({ label, button, className, children }: { label: string; button: ReactNode; className?: string; children(close: () => void): ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className={`popover ${className ?? ''}`} ref={root}>
+      <button type="button" className="bar-button" aria-label={label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {button}
+      </button>
+      {open && <div className="popover-sheet">{children(() => setOpen(false))}</div>}
+    </div>
+  );
+}
+
+export function TopBar(props: Props) {
+  const { data, graph, viewerId, lang } = props;
+  const [query, setQuery] = useState('');
+  const [whoQuery, setWhoQuery] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const viewer = graph.byId.get(viewerId)!;
+  const colorsOf = (p: Person) => ringColors(p, data.families);
+  const found = data.people.filter((p) => canSee(data, graph, viewerId, p, 'identity') && matches(p, query)).slice(0, 8);
+  const roleOf = (p: Person) =>
+    data.families
+      .filter((f) => f.admins.includes(p.id))
+      .map((f) => `${f.name} admin`)
+      .join(', ');
+
+  const choose = (id: string) => {
+    setQuery('');
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    props.onSelect(id);
+  };
+
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <BrandMark size={26} />
+        <span className="brand-name">Open Tree</span>
+      </div>
+
+      <form
+        className="search"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (found[0]) choose(found[0].id);
+        }}
+      >
+        <Icon name="search" />
+        <input type="search" value={query} placeholder="Find a relative" aria-label="Find a relative" onChange={(e) => setQuery(e.target.value)} />
+        {query.trim() && (
+          <ul className="search-results">
+            {found.map((p) => (
+              <li key={p.id}>
+                <button type="button" onClick={() => choose(p.id)}>
+                  <Avatar person={p} size={32} colors={colorsOf(p)} />
+                  <span>
+                    {fullName(p)}
+                    {p.nativeName && <small>{p.nativeName}</small>}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {!found.length && <li className="search-empty">Nobody by that name in this tree.</li>}
+          </ul>
+        )}
+      </form>
+
+      <button type="button" className={`bar-button is-accent${props.comparing ? ' is-on' : ''}`} onClick={props.onCompare}>
+        <Icon name="relation" />
+        <span className="wide-only">How are two people related?</span>
+        <span className="narrow-only">Related?</span>
+      </button>
+
+      <Popover
+        label={`Seeing the tree as ${fullName(viewer)}. Change`}
+        className="pop-who"
+        button={
+          <>
+            <Avatar person={viewer} size={26} colors={colorsOf(viewer)} />
+            <span className="wide-only">{viewerId === data.meId ? 'You' : viewer.given}</span>
+            <Icon name="down" size={15} />
+          </>
+        }
+      >
+        {(close) => (
+          <>
+            <p className="sheet-title">See the tree as</p>
+            <p className="sheet-note">Each relative sees only what others have shared with them. Pick someone to check what they would see.</p>
+            <input className="sheet-search" type="search" value={whoQuery} placeholder="Type a name" aria-label="Filter people" onChange={(e) => setWhoQuery(e.target.value)} />
+            <ul className="sheet-list">
+              {data.people
+                .filter((p) => !whoQuery.trim() || matches(p, whoQuery))
+                .sort((a, b) => (a.id === data.meId ? -1 : b.id === data.meId ? 1 : fullName(a).localeCompare(fullName(b))))
+                .map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      className={p.id === viewerId ? 'is-current' : ''}
+                      onClick={() => {
+                        props.onViewAs(p.id);
+                        setWhoQuery('');
+                        close();
+                      }}
+                    >
+                      <Avatar person={p} size={30} colors={colorsOf(p)} />
+                      <span>
+                        {fullName(p)}
+                        <small>{[p.id === data.meId && 'You', roleOf(p)].filter(Boolean).join(', ')}</small>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          </>
+        )}
+      </Popover>
+
+      <Popover label="More" className="pop-menu" button={<Icon name="more" />}>
+        {(close) => (
+          <>
+            <p className="sheet-title">Relation names</p>
+            <div className="segmented" role="group" aria-label="Relation names">
+              <button type="button" aria-pressed={lang === 'hi'} onClick={() => props.onLang('hi')}>
+                हिंदी
+              </button>
+              <button type="button" aria-pressed={lang === 'en'} onClick={() => props.onLang('en')}>
+                English letters
+              </button>
+            </div>
+            <p className="sheet-title">Theme</p>
+            <div className="segmented is-fitted" role="group" aria-label="Theme">
+              {THEME_SETTINGS.map((setting) => (
+                <button key={setting} type="button" aria-pressed={props.theme === setting} onClick={() => props.onTheme(setting)}>
+                  {THEME_LABEL[setting]}
+                </button>
+              ))}
+            </div>
+            <p className="sheet-title">Your tree</p>
+            <ul className="sheet-list">
+              <li>
+                <button type="button" onClick={() => { props.onExport(); close(); }}>
+                  Save a copy to this device
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => fileInput.current?.click()}>
+                  Open a saved copy
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => { props.onNew(); close(); }}>
+                  Start my own tree
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => { props.onReset(); close(); }}>
+                  Bring back the sample family
+                </button>
+              </li>
+            </ul>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) props.onImport(file);
+                close();
+              }}
+            />
+          </>
+        )}
+      </Popover>
+    </header>
+  );
+}

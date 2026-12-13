@@ -1,0 +1,519 @@
+import { useState, type ReactNode } from 'react';
+import type { FieldGroup, Gender, Lang, Person, TreeData, Visibility } from '../types';
+import { ageOf, dateValue, dayMonthOf, fullName, isDeceased, siblingsOf, yearOf, type Graph } from '../lib/graph';
+import { shortLabel, type Kinship } from '../lib/kinship';
+import { GROUP_LABEL, LEVEL_LABEL, LEVELS, canEdit, canSee, levelFor } from '../lib/privacy';
+import type { NewRelative, RelativeKind } from '../lib/store';
+import { ringColors } from '../lib/theme';
+import { Avatar } from './Avatar';
+import { Icon } from './Icon';
+
+interface Props {
+  data: TreeData;
+  graph: Graph;
+  viewerId: string;
+  person: Person;
+  /** How this person is related to the viewer. */
+  kin: Kinship | undefined;
+  lang: Lang;
+  startEditing: boolean;
+  onClose(): void;
+  onSelect(id: string): void;
+  onSave(person: Person): void;
+  onAdd(kind: RelativeKind, draft: NewRelative): void;
+  onRemove(): void;
+  onShowPath(): void;
+  onViewAs(): void;
+}
+
+type TextField = keyof Pick<
+  Person,
+  | 'given' | 'surname' | 'maidenName' | 'nativeName' | 'nickname' | 'birthDate' | 'deathDate'
+  | 'occupation' | 'city' | 'bio' | 'gotra' | 'kuldevta' | 'nativeVillage' | 'rashi' | 'nakshatra'
+  | 'bloodGroup' | 'phone' | 'whatsapp' | 'email' | 'instagram' | 'facebook' | 'linkedin'
+>;
+
+interface FieldSpec {
+  key: TextField;
+  label: string;
+  hint?: string;
+  long?: boolean;
+}
+
+const FIELDS: Record<FieldGroup, FieldSpec[]> = {
+  identity: [
+    { key: 'given', label: 'First name' },
+    { key: 'surname', label: 'Surname' },
+    { key: 'maidenName', label: 'Surname before marriage' },
+    { key: 'nativeName', label: 'Name in your own script', hint: 'अर्जुन शर्मा' },
+    { key: 'nickname', label: 'Name at home', hint: 'Chintu' },
+  ],
+  about: [
+    { key: 'occupation', label: 'Work' },
+    { key: 'city', label: 'Lives in' },
+    { key: 'bio', label: 'A few lines about them', long: true },
+  ],
+  heritage: [
+    { key: 'gotra', label: 'Gotra' },
+    { key: 'kuldevta', label: 'Kuldevta or kuldevi' },
+    { key: 'nativeVillage', label: 'Native village' },
+    { key: 'rashi', label: 'Rashi' },
+    { key: 'nakshatra', label: 'Nakshatra' },
+  ],
+  birthday: [{ key: 'birthDate', label: 'Date of birth', hint: '1962 or 1962-08-15' }],
+  personal: [{ key: 'bloodGroup', label: 'Blood group', hint: 'B+' }],
+  contact: [
+    { key: 'phone', label: 'Phone', hint: '+91 …' },
+    { key: 'whatsapp', label: 'WhatsApp number' },
+    { key: 'email', label: 'Email' },
+    { key: 'instagram', label: 'Instagram', hint: 'username' },
+    { key: 'facebook', label: 'Facebook', hint: 'username or link' },
+    { key: 'linkedin', label: 'LinkedIn', hint: 'username or link' },
+  ],
+};
+
+const GROUPS: FieldGroup[] = ['identity', 'about', 'heritage', 'birthday', 'personal', 'contact'];
+
+const HIDDEN_NOTE: Record<Visibility, string> = {
+  me: 'keeps this private',
+  close: 'shares this with close family only',
+  family: 'shares this only within their own family',
+  linked: 'shares this with linked families',
+};
+
+async function squarePhoto(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 240;
+  canvas.getContext('2d')!.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 240, 240);
+  return canvas.toDataURL('image/jpeg', 0.82);
+}
+
+function socialLink(site: 'instagram' | 'facebook' | 'linkedin', value: string) {
+  if (/^https?:\/\//i.test(value)) return value;
+  const handle = encodeURIComponent(value.replace(/^@/, ''));
+  if (site === 'instagram') return `https://instagram.com/${handle}`;
+  if (site === 'facebook') return `https://facebook.com/${handle}`;
+  return `https://www.linkedin.com/in/${handle}`;
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="row">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+export function ProfilePanel(props: Props) {
+  const { data, graph, viewerId, person, kin, lang, onClose, onSelect } = props;
+  const [mode, setMode] = useState<'view' | 'edit' | RelativeKind>(props.startEditing ? 'edit' : 'view');
+  const [draft, setDraft] = useState<Person>(person);
+  const [error, setError] = useState('');
+
+  const viewer = graph.byId.get(viewerId);
+  const isSelf = viewerId === person.id;
+  const editable = canEdit(data, graph, viewerId, person);
+  const sees = (group: FieldGroup) => canSee(data, graph, viewerId, person, group);
+  const named = sees('identity');
+  const colors = ringColors(person, data.families);
+  const nameOf = (id: string) => {
+    const p = graph.byId.get(id)!;
+    return canSee(data, graph, viewerId, p, 'identity') ? p.given || 'Unnamed' : 'Private';
+  };
+
+  const parents = graph.parents.get(person.id) ?? [];
+  const partners = graph.partners.get(person.id) ?? [];
+  const children = graph.children.get(person.id) ?? [];
+  const siblings = siblingsOf(graph, person.id);
+
+  const header = (
+    <header className="panel-head">
+      <button type="button" className="icon-button panel-close" onClick={onClose} aria-label="Close profile">
+        <Icon name="close" />
+      </button>
+      <Avatar person={mode === 'edit' ? draft : person} size={92} colors={colors} hidden={!named} />
+      <div className="panel-title">
+        <h2>{named ? fullName(person) : 'Private profile'}</h2>
+        {named && person.nativeName && <p className="panel-native">{person.nativeName}</p>}
+        {isSelf ? (
+          <p className="panel-kin">{viewerId === data.meId ? 'This is you' : `You are viewing as ${person.given}`}</p>
+        ) : kin ? (
+          <p className={`panel-kin${kin.named ? '' : ' is-spelled'}`}>
+            {kin.named ? <span className="kin-hindi">{shortLabel(kin, lang)}</span> : lang === 'hi' && <span className="kin-hindi">{kin.hi}</span>}
+          </p>
+        ) : (
+          <p className="panel-kin">Not connected to {viewer?.given ?? 'you'} yet</p>
+        )}
+        {!isSelf && kin && (
+          <p className="panel-chain">
+            {viewer?.given}’s {kin.descEn}
+          </p>
+        )}
+      </div>
+    </header>
+  );
+
+  if (mode === 'edit') {
+    const set = (key: TextField, value: string) => setDraft((d) => ({ ...d, [key]: value }));
+    const setLevel = (group: FieldGroup, level: Visibility) => setDraft((d) => ({ ...d, visibility: { ...d.visibility, [group]: level } }));
+    const save = () => {
+      if (!draft.given.trim()) return setError('Add a first name to save.');
+      if (draft.birthDate && dateValue(draft.birthDate) === null) return setError('Write the date of birth as 1962 or 1962-08-15.');
+      if (draft.deathDate && dateValue(draft.deathDate) === null) return setError('Write the date of passing as 2009 or 2009-11-18.');
+      const clean: Person = { ...draft };
+      const bag = clean as unknown as Record<string, string | undefined>;
+      for (const group of GROUPS) {
+        for (const { key } of FIELDS[group]) {
+          const value = bag[key]?.trim();
+          if (value || key === 'given' || key === 'surname') bag[key] = value ?? '';
+          else delete bag[key];
+        }
+      }
+      if (!clean.deceased) delete clean.deathDate;
+      props.onSave(clean);
+      setMode('view');
+      setError('');
+    };
+
+    return (
+      <aside className="panel" aria-label={`Edit ${fullName(person)}`}>
+        {header}
+        <div className="panel-body">
+          <label className="photo-pick">
+            <Icon name="camera" />
+            {draft.photo ? 'Change photo' : 'Add a photo'}
+            <input
+              type="file"
+              accept="image/*"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                try {
+                  const photo = await squarePhoto(file);
+                  setDraft((d) => ({ ...d, photo }));
+                } catch {
+                  setError('That file could not be read as a picture. Try a JPEG or PNG.');
+                }
+              }}
+            />
+          </label>
+          {draft.photo && (
+            <button type="button" className="text-button" onClick={() => setDraft((d) => ({ ...d, photo: undefined }))}>
+              Remove photo
+            </button>
+          )}
+
+          {GROUPS.map((group) => !sees(group) ? (
+            <p key={group} className="locked">
+              <Icon name="lock" size={15} />
+              {GROUP_LABEL[group]}: {person.given || 'this person'} {HIDDEN_NOTE[levelFor(person, group)]}, so you cannot change it here.
+            </p>
+          ) : (
+            <fieldset key={group} className="edit-group">
+              <legend>{GROUP_LABEL[group]}</legend>
+              <label className="who">
+                <Icon name="eye" size={15} />
+                <span>Who can see this</span>
+                <select value={levelFor(draft, group)} onChange={(e) => setLevel(group, e.target.value as Visibility)}>
+                  {LEVELS.filter((l) => group !== 'identity' || l === 'family' || l === 'linked').map((l) => (
+                    <option key={l} value={l}>
+                      {LEVEL_LABEL[l]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {group === 'personal' && <p className="hint">Birth year and age follow this setting too.</p>}
+
+              {FIELDS[group].map((f) => (
+                <label key={f.key} className="field">
+                  <span>{f.label}</span>
+                  {f.long ? (
+                    <textarea rows={3} value={draft[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)} />
+                  ) : (
+                    <input type="text" value={draft[f.key] ?? ''} placeholder={f.hint} onChange={(e) => set(f.key, e.target.value)} />
+                  )}
+                </label>
+              ))}
+
+              {group === 'identity' && (
+                <>
+                  <label className="field">
+                    <span>Gender</span>
+                    <select value={draft.gender} onChange={(e) => setDraft((d) => ({ ...d, gender: e.target.value as Gender }))}>
+                      <option value="m">Male</option>
+                      <option value="f">Female</option>
+                      <option value="o">Other</option>
+                    </select>
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" checked={isDeceased(draft)} onChange={(e) => setDraft((d) => ({ ...d, deceased: e.target.checked, deathDate: e.target.checked ? d.deathDate : undefined }))} />
+                    <span>Has passed away</span>
+                  </label>
+                  {isDeceased(draft) && (
+                    <label className="field">
+                      <span>Date of passing</span>
+                      <input type="text" value={draft.deathDate ?? ''} placeholder="2009 or 2009-11-18" onChange={(e) => set('deathDate', e.target.value)} />
+                    </label>
+                  )}
+                </>
+              )}
+            </fieldset>
+          ))}
+
+          {person.id !== data.meId && (
+            <button
+              type="button"
+              className="text-button is-danger"
+              onClick={() => {
+                if (window.confirm(`Remove ${fullName(person)} from the tree? Their links to parents, partners and children go too.`)) props.onRemove();
+              }}
+            >
+              Remove {person.given || 'this person'} from the tree
+            </button>
+          )}
+        </div>
+        <footer className="panel-foot">
+          {error && <p className="error" role="alert">{error}</p>}
+          <button type="button" className="button" onClick={() => { setDraft(person); setMode('view'); setError(''); }}>
+            Cancel
+          </button>
+          <button type="button" className="button is-primary" onClick={save}>
+            Save changes
+          </button>
+        </footer>
+      </aside>
+    );
+  }
+
+  if (mode !== 'view') {
+    return (
+      <aside className="panel" aria-label={`Add a relative of ${fullName(person)}`}>
+        {header}
+        <AddRelative kind={mode} person={person} graph={graph} onCancel={() => setMode('view')} onAdd={(d) => props.onAdd(mode, d)} />
+      </aside>
+    );
+  }
+
+  const age = ageOf(person);
+  const birthYear = yearOf(person.birthDate);
+  const dayMonth = dayMonthOf(person.birthDate);
+  const waDigits = (person.whatsapp ?? '').replace(/\D/g, '');
+
+  const section = (group: FieldGroup, rows: ReactNode[]) => {
+    const shown = rows.filter(Boolean);
+    const level = levelFor(person, group);
+    if (!sees(group)) {
+      return (
+        <section key={group} className="section is-hidden">
+          <h3>{GROUP_LABEL[group]}</h3>
+          <p className="locked">
+            <Icon name="lock" size={15} />
+            {person.given || 'This person'} {HIDDEN_NOTE[level]}.
+          </p>
+        </section>
+      );
+    }
+    if (!shown.length) return null;
+    return (
+      <section key={group} className="section">
+        <h3>
+          {GROUP_LABEL[group]}
+          {editable && <span className="level">{LEVEL_LABEL[level]}</span>}
+        </h3>
+        <dl>{shown}</dl>
+      </section>
+    );
+  };
+
+  const people = (label: string, list: string[]) =>
+    list.length > 0 && (
+      <div className="kin-row">
+        <span className="kin-row-label">{label}</span>
+        <span className="chips">
+          {list.map((id) => (
+            <button key={id} type="button" className="chip" onClick={() => onSelect(id)}>
+              {nameOf(id)}
+            </button>
+          ))}
+        </span>
+      </div>
+    );
+
+  return (
+    <aside className="panel" aria-label={named ? fullName(person) : 'Private profile'}>
+      {header}
+      <div className="panel-body">
+        <div className="actions">
+          {!isSelf && kin && (
+            <button type="button" className="button is-primary" onClick={props.onShowPath}>
+              <Icon name="relation" /> Show how we are related
+            </button>
+          )}
+          {!isSelf && named && (
+            <button type="button" className="button" onClick={props.onViewAs}>
+              <Icon name="eye" /> See the tree as {person.given}
+            </button>
+          )}
+          {editable && (
+            <button type="button" className="button" onClick={() => { setDraft(person); setMode('edit'); }}>
+              <Icon name="edit" /> Edit
+            </button>
+          )}
+        </div>
+
+        {named &&
+          section('identity', [
+            person.nickname && <Row key="n" label="Name at home">{person.nickname}</Row>,
+            person.maidenName && <Row key="m" label="Before marriage">{person.maidenName}</Row>,
+            isDeceased(person) && <Row key="d" label="Passed away">{person.deathDate ? (dayMonthOf(person.deathDate) ? `${dayMonthOf(person.deathDate)} ${yearOf(person.deathDate)}` : yearOf(person.deathDate)) : 'Date not recorded'}</Row>,
+          ])}
+        {named &&
+          section('about', [
+            person.occupation && <Row key="o" label="Work">{person.occupation}</Row>,
+            person.city && <Row key="c" label="Lives in">{person.city}</Row>,
+            person.bio && <Row key="b" label="About">{person.bio}</Row>,
+          ])}
+        {named &&
+          section('heritage', [
+            person.gotra && <Row key="g" label="Gotra">{person.gotra}</Row>,
+            person.kuldevta && <Row key="k" label="Kuldevta or kuldevi">{person.kuldevta}</Row>,
+            person.nativeVillage && <Row key="v" label="Native village">{person.nativeVillage}</Row>,
+            person.rashi && <Row key="r" label="Rashi">{person.rashi}</Row>,
+            person.nakshatra && <Row key="n" label="Nakshatra">{person.nakshatra}</Row>,
+          ])}
+        {named && section('birthday', [dayMonth && <Row key="b" label="Birthday">{dayMonth}</Row>])}
+        {named &&
+          section('personal', [
+            birthYear && <Row key="y" label={isDeceased(person) ? 'Born' : 'Born in'}>{birthYear}{age !== null && (isDeceased(person) ? `, lived ${age} years` : `, ${age} years old`)}</Row>,
+            person.bloodGroup && <Row key="b" label="Blood group">{person.bloodGroup}</Row>,
+          ])}
+        {named &&
+          section('contact', [
+            person.phone && <Row key="p" label="Phone"><a href={`tel:${person.phone.replace(/\s/g, '')}`}>{person.phone}</a></Row>,
+            waDigits && <Row key="w" label="WhatsApp"><a href={`https://wa.me/${waDigits}`} target="_blank" rel="noreferrer">Send a message</a></Row>,
+            person.email && <Row key="e" label="Email"><a href={`mailto:${person.email}`}>{person.email}</a></Row>,
+            person.instagram && <Row key="i" label="Instagram"><a href={socialLink('instagram', person.instagram)} target="_blank" rel="noreferrer">{person.instagram}</a></Row>,
+            person.facebook && <Row key="f" label="Facebook"><a href={socialLink('facebook', person.facebook)} target="_blank" rel="noreferrer">{person.facebook}</a></Row>,
+            person.linkedin && <Row key="l" label="LinkedIn"><a href={socialLink('linkedin', person.linkedin)} target="_blank" rel="noreferrer">{person.linkedin}</a></Row>,
+          ])}
+        {!named && (
+          <p className="locked">
+            <Icon name="lock" size={15} />
+            This person’s name and details are shared only within their own family.
+          </p>
+        )}
+
+        <section className="section">
+          <h3>Family</h3>
+          {people('Parents', parents)}
+          {people(partners.length > 1 ? 'Partners' : 'Partner', partners)}
+          {people('Siblings', siblings)}
+          {people('Children', children)}
+          {!parents.length && !partners.length && !children.length && <p className="hint">No relatives added yet.</p>}
+        </section>
+
+        {editable ? (
+          <section className="section">
+            <h3>Add a relative of {person.given || 'this person'}</h3>
+            <div className="chips">
+              <button type="button" className="chip is-add" disabled={parents.length >= 2} onClick={() => setMode('parent')}>
+                <Icon name="plus" size={14} /> Parent
+              </button>
+              <button type="button" className="chip is-add" onClick={() => setMode('partner')}>
+                <Icon name="plus" size={14} /> Partner
+              </button>
+              <button type="button" className="chip is-add" disabled={!parents.length} onClick={() => setMode('sibling')}>
+                <Icon name="plus" size={14} /> Sibling
+              </button>
+              <button type="button" className="chip is-add" onClick={() => setMode('child')}>
+                <Icon name="plus" size={14} /> Child
+              </button>
+            </div>
+            {!parents.length && <p className="hint">Add a parent first, then siblings can be added.</p>}
+          </section>
+        ) : (
+          <p className="hint">Only {person.given || 'this person'}, a child’s parents and the admins of their family can change this profile.</p>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+const KIND_LABEL: Record<RelativeKind, string> = { parent: 'parent', partner: 'partner', child: 'child', sibling: 'sibling' };
+
+function AddRelative({ kind, person, graph, onCancel, onAdd }: { kind: RelativeKind; person: Person; graph: Graph; onCancel(): void; onAdd(draft: NewRelative): void }) {
+  const partners = graph.partners.get(person.id) ?? [];
+  const [given, setGiven] = useState('');
+  const [surname, setSurname] = useState(kind === 'partner' ? '' : kind === 'parent' ? (person.maidenName ?? person.surname) : person.surname);
+  const opposite = (g: Gender | undefined): Gender | '' => (g === 'm' ? 'f' : g === 'f' ? 'm' : '');
+  const otherParent = graph.byId.get(person.parents[0] ?? '');
+  const [gender, setGender] = useState<Gender | ''>(kind === 'partner' ? opposite(person.gender) : kind === 'parent' ? opposite(otherParent?.gender) : '');
+  const [other, setOther] = useState(partners[partners.length - 1] ?? '');
+  const [error, setError] = useState('');
+
+  return (
+    <form
+      className="panel-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!given.trim()) return setError('Add a first name to continue.');
+        if (!gender) return setError('Choose a gender to continue. It decides the relation names.');
+        onAdd({ given, surname, gender, otherParentId: kind === 'child' && other ? other : undefined });
+      }}
+    >
+      <div className="panel-body">
+        <button type="button" className="text-button" onClick={onCancel}>
+          <Icon name="back" size={15} /> Back to {person.given || 'profile'}
+        </button>
+        <h3 className="form-title">
+          Add a {KIND_LABEL[kind]} of {person.given || 'this person'}
+        </h3>
+        <label className="field">
+          <span>First name</span>
+          <input type="text" value={given} autoFocus onChange={(e) => setGiven(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Surname</span>
+          <input type="text" value={surname} onChange={(e) => setSurname(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Gender</span>
+          <select value={gender} onChange={(e) => setGender(e.target.value as Gender | '')}>
+            <option value="" disabled>
+              Choose
+            </option>
+            <option value="m">Male</option>
+            <option value="f">Female</option>
+            <option value="o">Other</option>
+          </select>
+        </label>
+        {kind === 'child' && partners.length > 0 && (
+          <label className="field">
+            <span>Other parent</span>
+            <select value={other} onChange={(e) => setOther(e.target.value)}>
+              {partners.map((id) => (
+                <option key={id} value={id}>
+                  {fullName(graph.byId.get(id)!)}
+                </option>
+              ))}
+              <option value="">Not in the tree</option>
+            </select>
+          </label>
+        )}
+        <p className="hint">You can add a photo, dates and other details on the next screen.</p>
+      </div>
+      <footer className="panel-foot">
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="button" className="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="button is-primary">
+          Add {KIND_LABEL[kind]}
+        </button>
+      </footer>
+    </form>
+  );
+}

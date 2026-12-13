@@ -3,6 +3,10 @@
  * project, and the SQL that links a signed-in account to one sample person.
  * Both need the owner's own connection: no browser can do either.
  * scripts/seed.mjs and scripts/attach.mjs run them. Nothing here ships to the browser.
+ *
+ * Every function here returns ONE statement. The Supabase tool sends what it is
+ * given as a single prepared statement, and the database refuses two commands in
+ * one. The tests send each the same way.
  */
 import { dateValue } from '../lib/graph';
 import type { FieldGroup, Person, TreeData } from '../types';
@@ -171,4 +175,29 @@ begin
 end
 $attach$;
 `;
+}
+
+/** One statement that counts what the project holds, for the seed to print. */
+export function countsSql(): string {
+  return `select (select count(*)::int from public.people) as people, (select count(*)::int from public.families) as families,
+       (select count(*)::int from public.unions) as couples, (select count(*)::int from public.parent_links) as parent_links,
+       (select count(*)::int from public.sibling_places) as sibling_places, (select count(*)::int from public.person_claims) as accounts_linked`;
+}
+
+/** One statement that shows which sample person an account was linked to, and when. */
+export function linkedSql(data: TreeData, personId: string): string {
+  return `select i.given, i.surname, c.claimed_at from public.person_claims c join public.person_identity i on i.person_id = c.person_id
+ where c.person_id = ${lit(seedIds(data).person.get(personId)!)}`;
+}
+
+/** One statement that puts a sample person's work back as the sample has it. */
+export function restoreWorkSql(data: TreeData, personId: string): string {
+  const person = data.people.find((p) => p.id === personId)!;
+  return `update public.person_about set occupation = ${lit(person.occupation)} where person_id = ${lit(seedIds(data).person.get(personId)!)}`;
+}
+
+/** One statement that removes one person, by database id, and everything that hangs on them. */
+export function removePersonSql(id: string): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error(`Not a person’s id: ${id}`);
+  return `delete from public.people where id = ${lit(id)}`;
 }

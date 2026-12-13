@@ -58,24 +58,35 @@ export class OwnerRunFailed extends Error {}
  * are applied (docs/database.md), so for as long as it runs the address can be
  * seen by other accounts on the same computer. Run this on a computer that is yours.
  * Nothing else is handed to the tool: it does not get the other variables.
+ *
+ * `statement` is ONE SQL statement. The tool sends a file to the database as a
+ * single prepared statement, and the database refuses two commands in one. To run
+ * several, pass a list: each is sent on its own, in order, and the first that
+ * fails stops the rest. For several changes that must happen together, write
+ * them as one `do $$ ... $$` block, as the seed does.
  */
-export function runAsOwner(sql, { quiet = false } = {}) {
+export function runAsOwner(statement, { quiet = false } = {}) {
   const url = need('SUPABASE_DB_URL', 'the database connection address, with its password');
+  const statements = Array.isArray(statement) ? statement : [statement];
   const dir = mkdtempSync(join(tmpdir(), 'open-tree-'));
   const file = join(dir, 'run.sql');
+  const { SUPABASE_DB_URL: _url, SUPABASE_SECRET_KEY: _key, OPEN_TREE_EMAIL: _email, ...env } = process.env;
   try {
-    writeFileSync(file, sql, { mode: 0o600 });
-    const { SUPABASE_DB_URL: _url, SUPABASE_SECRET_KEY: _key, OPEN_TREE_EMAIL: _email, ...env } = process.env;
-    const out = spawnSync('npx', ['--yes', 'supabase@3.6.0', 'db', 'query', `--remote=${url}`, '--file', file, '--yes'], {
-      cwd: root,
-      env,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const said = withoutSecrets(`${out.stdout ?? ''}${out.stderr ?? ''}`, url).trim();
-    if (out.status !== 0) throw new OwnerRunFailed(said || `The Supabase tool stopped with code ${out.status}.`);
-    if (!quiet && said) console.log(said);
-    return said;
+    const said = [];
+    for (const sql of statements) {
+      writeFileSync(file, sql, { mode: 0o600 });
+      const out = spawnSync('npx', ['--yes', 'supabase@3.6.0', 'db', 'query', `--remote=${url}`, '--file', file, '--yes'], {
+        cwd: root,
+        env,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const text = withoutSecrets(`${out.stdout ?? ''}${out.stderr ?? ''}`, url).trim();
+      if (out.status !== 0) throw new OwnerRunFailed(text || `The Supabase tool stopped with code ${out.status}.`);
+      if (!quiet && text) console.log(text);
+      said.push(text);
+    }
+    return said.join('\n');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -28,6 +28,7 @@ export const SIGN_IN_WORDS = {
     'This Open Tree can only send sign-in emails to the people who run it for now. Ask whoever set it up to add your email address.',
   network: 'Could not reach the server. Check your connection and try again.',
   deadLink: 'That link has expired or was already used. Ask for a new one.',
+  unusable: 'That link could not be used to sign in. Ask for a new one.',
   elsewhere: 'That link was opened in a different browser from the one that asked for it. Ask for a new link here, and open it in this browser.',
   other: 'The link could not be sent. Try again in a little while.',
   signedOutUnconfirmed: 'You are signed out on this device. The server could not be reached to confirm it.',
@@ -41,6 +42,7 @@ function problemFor(error: unknown): string {
     if (error.code === 'email') return SIGN_IN_WORDS.email;
     if (error.code === 'link') return SIGN_IN_WORDS.deadLink;
     if (error.code === 'elsewhere') return SIGN_IN_WORDS.elsewhere;
+    if (error.code === 'unusable') return SIGN_IN_WORDS.unusable;
   }
   return SIGN_IN_WORDS.other;
 }

@@ -32,6 +32,8 @@ The built app carries rules for the browser (a content security policy): it runs
 
 The link in the email carries a one-time code, never the session, and the code is only good together with the key kept in the browser that asked. So a link cannot be used to sign someone in to another person's account, a link that is forwarded or read by someone else opens nothing, and no session is ever in an address or in the browser's history. The app clears the code from the address once it is used.
 
+An address that does carry a session after the `#`, as links from before this did, is never accepted. The first thing the app does when it opens is take whatever a sign-in left out of the address bar, unread, and ask for a new link. Nobody is signed in by such an address, and one opened while signed in changes nothing.
+
 The cost is that the link must be opened in the same browser. An email app that opens links in a browser of its own, which is common on phones, will not sign in. The usual answer is to also put a six-digit code in the email, to be typed into the app. That needs the email's wording changed in the project's dashboard and a field in the app, and is not built yet.
 
 ## What you see, and what is withheld

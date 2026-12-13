@@ -4,6 +4,7 @@
  * may read and change; see docs/database.md.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { Arrival } from './arrival';
 import { Refusal, type Account, type Backend, type Row, type Store } from './backend';
 
 /** The project and its publishable key. The key is meant to be public: without a sign-in it opens nothing. */
@@ -58,16 +59,6 @@ export function supabaseStore(client: SupabaseClient): Store {
   };
 }
 
-/** What a sign-in link leaves in the address when it has expired or was already used. */
-function deadLink(): string | null {
-  const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const query = new URLSearchParams(window.location.search);
-  const problem = params.get('error_description') ?? params.get('error') ?? query.get('error_description') ?? query.get('error');
-  if (!problem) return null;
-  window.history.replaceState(null, '', window.location.pathname);
-  return problem;
-}
-
 /** Takes the one-time code of a sign-in link out of the address, once it has been used or turned down. */
 function clearCode() {
   const url = new URL(window.location.href);
@@ -85,10 +76,11 @@ function sendingRefusal(error: ApiError): Refusal {
   return new Refusal(error.code ?? '', message);
 }
 
-export function supabaseBackend(): Backend {
-  // Read before the client starts: it reads the address too, and says nothing about a dead link.
-  const linkProblem = deadLink();
-  const cameWithCode = new URLSearchParams(window.location.search).has('code');
+/**
+ * `arrival` is what the address held when the page opened. By now the address
+ * bar holds nothing of it but a one-time code, if there was one.
+ */
+export function supabaseBackend(arrival: Arrival): Backend {
 
   const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: {
@@ -110,13 +102,15 @@ export function supabaseBackend(): Backend {
 
     async account() {
       // Finishes a sign-in from a link, if the page was opened from one.
-      const arrival = await client.auth.initialize();
+      const start = await client.auth.initialize();
       const { data, error } = await client.auth.getSession();
       clearCode();
       if (data.session) return accountOf(data.session.user);
-      if (linkProblem) throw new Refusal('link', linkProblem);
+      // An address that carried a session was cleared unread. Nobody is signed in by one.
+      if (arrival.carriedSession) throw new Refusal('unusable', 'The address carried a session, which is not accepted.');
+      if (arrival.failed) throw new Refusal('link', 'The link has expired or was already used.');
       // A code that was not even tried: this browser did not ask for the link.
-      if (cameWithCode) throw new Refusal(arrival.error ? 'link' : 'elsewhere', arrival.error?.message ?? 'The link was opened in another browser.');
+      if (arrival.code) throw new Refusal(start.error ? 'link' : 'elsewhere', start.error?.message ?? 'The link was opened in another browser.');
       if (error) throw refusal(error);
       return null;
     },

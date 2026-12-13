@@ -25,7 +25,7 @@ import { loadSource, need, projectUrl, publishableKey, runAsOwner } from './lib.
 const secretKey = need('SUPABASE_SECRET_KEY', "the project's secret key, from Settings, API keys");
 need('SUPABASE_DB_URL', 'the database connection address, with its password');
 
-const [{ sampleData }, { attachSql, seedIds }, { loadTree, savePerson, addRelative, explain, CANNOT_ADD }, { supabaseStore }] = await loadSource(
+const [{ sampleData }, { attachSql, seedIds, restoreWorkSql, removePersonSql }, { loadTree, savePerson, addRelative, explain, CANNOT_ADD }, { supabaseStore }] = await loadSource(
   '/src/data/sample.ts',
   '/src/dev/seed.ts',
   '/src/lib/remote.ts',
@@ -96,7 +96,8 @@ try {
   }
 
   console.log('\n2. Linking them to two sample people, as the database owner');
-  runAsOwner(accounts.map((a) => attachSql(sample, a.email, a.person, false)).join('\n'), { quiet: true });
+  // One statement for each account: the tool sends each on its own.
+  runAsOwner(accounts.map((a) => attachSql(sample, a.email, a.person, false)), { quiet: true });
   for (const a of accounts) {
     const p = sample.people.find((x) => x.id === a.person);
     console.log(`  account ${a.label} is ${p.given} ${p.surname}`);
@@ -180,7 +181,7 @@ try {
   b.trace.value = false;
   console.log(`  The app would say: ${JSON.stringify(refusedSave)}`);
   check(refusedSave.length === 1 && refusedSave[0] === 'About: you are not allowed to change this.', 'changing his uncle’s work is refused');
-  if (!refusedSave.length) undo.push(`update public.person_about set occupation = 'Civil engineer' where person_id = '${ids.get('suresh')}'`);
+  if (!refusedSave.length) undo.push(restoreWorkSql(sample, 'suresh'));
 
   b.trace.value = true;
   const refusedAdd = await addRelative(supabaseStore(b.client), 'child', ids.get('suresh'), { given: 'Made up', surname: 'Sharma', gender: 'm' }).then(
@@ -188,7 +189,7 @@ try {
     (error) => error,
   );
   b.trace.value = false;
-  if (refusedAdd.added) undo.push(`delete from public.people where id = '${String(refusedAdd.added).replace(/[^0-9a-f-]/gi, '')}'`);
+  if (refusedAdd.added) undo.push(removePersonSql(String(refusedAdd.added)));
   console.log(`  The app would say: ${JSON.stringify(refusedAdd.added ? 'added' : explain(refusedAdd, CANNOT_ADD))}`);
   check(refusedAdd.code === '42501', 'adding a child to his uncle is refused');
 
@@ -203,7 +204,7 @@ try {
   if (undo.length) {
     console.log('\nA change that should have been refused went through. Undoing it as the owner.');
     try {
-      runAsOwner(undo.join(';\n'), { quiet: true });
+      runAsOwner(undo, { quiet: true });
       console.log('  undone');
     } catch (error) {
       console.error(`  could not be undone: ${error.message}\n  Run by hand: ${undo.join('; ')}`);

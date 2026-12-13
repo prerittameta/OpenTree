@@ -163,6 +163,12 @@ describe('signing in with a link', () => {
     other.start();
     await settle();
     expect(other.get()).toEqual({ step: 'out', problem: SIGN_IN_WORDS.elsewhere });
+
+    backend.account = () => Promise.reject(new Refusal('unusable', 'The address carried a session, which is not accepted.'));
+    const carried = createSignIn(backend, { returnTo: 'http://localhost:5184/' });
+    carried.start();
+    await settle();
+    expect(carried.get()).toEqual({ step: 'out', problem: SIGN_IN_WORDS.unusable });
   });
 
   it('lets the person type a different address', async () => {

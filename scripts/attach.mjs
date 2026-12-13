@@ -16,7 +16,7 @@ import { loadSource, need, runOrStop } from './lib.mjs';
 const email = need('OPEN_TREE_EMAIL', 'the email address the account signed in with');
 const personId = process.env.OPEN_TREE_PERSON ?? 'arjun';
 
-const [{ sampleData }, { attachSql, seedIds }] = await loadSource('/src/data/sample.ts', '/src/dev/seed.ts');
+const [{ sampleData }, { attachSql, linkedSql }] = await loadSource('/src/data/sample.ts', '/src/dev/seed.ts');
 const data = sampleData();
 let sql;
 try {
@@ -29,7 +29,4 @@ try {
 runOrStop(sql, { quiet: true });
 const person = data.people.find((p) => p.id === personId);
 console.log(`${email} is now ${person.given} ${person.surname} in the sample family. Reload the app, or choose "Look again".`);
-runOrStop(
-  `select i.given, i.surname, c.claimed_at from public.person_claims c join public.person_identity i on i.person_id = c.person_id
-    where c.person_id = '${seedIds(data).person.get(personId)}'`,
-);
+runOrStop(linkedSql(data, personId));

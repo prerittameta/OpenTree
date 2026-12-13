@@ -17,6 +17,8 @@ export interface Person {
   gender: Gender;
   /** YYYY, YYYY-MM or YYYY-MM-DD. Elders often only have a year. */
   birthDate?: string;
+  /** MM-DD, on a tree from the server when the day is shared with the viewer and the year is not. */
+  birthday?: string;
   deathDate?: string;
   deceased?: boolean;
   /** Data URL of a small square image. */
@@ -46,6 +48,17 @@ export interface Person {
   linkedin?: string;
 
   visibility?: Partial<Record<FieldGroup, Visibility>>;
+
+  /**
+   * On a tree from the server: the groups the server sent for this person. It sends
+   * only what the signed-in person may see, so a group missing here is hidden from them.
+   */
+  seen?: FieldGroup[];
+  /**
+   * On a tree from the server: this person's place among each parent's children,
+   * by parent id, 1 for the eldest. The server sends the order because the dates may be hidden.
+   */
+  places?: Record<string, number>;
 }
 
 export interface Union {
@@ -53,6 +66,8 @@ export interface Union {
   a: string;
   b: string;
   marriedOn?: string;
+  /** How the couple came to an end, when the server says it has: one of them died, or they parted. */
+  ended?: 'death' | 'parted';
 }
 
 export interface Family {
@@ -71,7 +86,7 @@ export interface TreeData {
   families: Family[];
   /** Pairs of family ids whose admins have agreed to link. */
   links: [string, string][];
-  /** The person this browser belongs to. */
+  /** The person using the app: the one the signed-in account has claimed. */
   meId: string;
 }
 

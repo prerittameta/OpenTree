@@ -1,6 +1,6 @@
 import { TERMS, WORDS } from '../data/kinshipTerms';
 import type { Lang } from '../types';
-import { olderThan, type Graph } from './graph';
+import { elderOf, type Graph } from './graph';
 
 export type Edge = 'up' | 'down' | 'spouse';
 
@@ -103,7 +103,7 @@ function build(g: Graph, seen: Map<string, Hop | null>, from: string, to: string
     const next = people[i + 1];
     if (edges[i] === 'up' && edges[i + 1] === 'down') {
       const sibling = people[i + 2];
-      const older = olderThan(g.byId.get(sibling), g.byId.get(here));
+      const older = elderOf(g.byId.get(sibling), g.byId.get(here));
       steps.push({ code: codeFor(g, sibling, 'sibling'), age: older === 1 ? '+' : older === -1 ? '-' : '', to: sibling });
       i++;
     } else if (edges[i] === 'up') {

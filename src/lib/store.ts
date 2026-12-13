@@ -65,6 +65,9 @@ export interface NewRelative {
   gender: Gender;
   /** For a child: the other parent, when there is one. */
   otherParentId?: string;
+  /** YYYY, YYYY-MM or YYYY-MM-DD. */
+  birthDate?: string;
+  deceased?: boolean;
 }
 
 /** Adds a relative of `baseId`. Returns the new data and the new person's id, or null when it cannot be done. */

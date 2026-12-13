@@ -72,6 +72,33 @@ export function olderThan(a: Person | undefined, b: Person | undefined): 1 | 0 |
   return av < bv ? 1 : -1;
 }
 
+/**
+ * 1 when a is the elder of two siblings, -1 when the younger, 0 when it cannot be told.
+ * A tree from the server says where each child comes among a parent's children,
+ * because the dates of birth may be hidden. Without that, the dates decide.
+ */
+export function elderOf(a: Person | undefined, b: Person | undefined): 1 | 0 | -1 {
+  for (const [parent, place] of Object.entries(a?.places ?? {})) {
+    const other = b?.places?.[parent];
+    if (other !== undefined && other !== place) return place < other ? 1 : -1;
+  }
+  return olderThan(a, b);
+}
+
+/** Sorts brothers and sisters eldest first; those whose age cannot be told come last. */
+function byAge(byId: Map<string, Person>, parent?: string) {
+  const place = (id: string) => (parent === undefined ? undefined : byId.get(id)?.places?.[parent]);
+  const born = (id: string) => dateValue(byId.get(id)?.birthDate) ?? Infinity;
+  return (x: string, y: string) => {
+    const px = place(x);
+    const py = place(y);
+    if (px !== undefined && py !== undefined) return px - py;
+    const elder = elderOf(byId.get(x), byId.get(y));
+    if (elder) return -elder;
+    return born(x) === born(y) ? 0 : born(x) < born(y) ? -1 : 1;
+  };
+}
+
 export function buildGraph(data: TreeData): Graph {
   const byId = new Map(data.people.map((p) => [p.id, p]));
   const parents = new Map<string, string[]>();
@@ -97,6 +124,8 @@ export function buildGraph(data: TreeData): Graph {
     seen.add(key);
     unions.push({ key, a, b, marriedOn, implied });
   };
+  // Two people who have parted are no longer a couple, even with a child together.
+  for (const u of data.unions) if (u.ended === 'parted') seen.add(pairKey(u.a, u.b));
   for (const u of data.unions) addUnion(u.a, u.b, u.marriedOn, false);
   for (const p of data.people) {
     const ps = parents.get(p.id)!;
@@ -108,9 +137,7 @@ export function buildGraph(data: TreeData): Graph {
     partners.get(u.a)!.push(u.b);
     partners.get(u.b)!.push(u.a);
   }
-  for (const list of children.values()) {
-    list.sort((x, y) => (dateValue(byId.get(x)!.birthDate) ?? Infinity) - (dateValue(byId.get(y)!.birthDate) ?? Infinity));
-  }
+  for (const [parent, list] of children) list.sort(byAge(byId, parent));
 
   return { byId, parents, children, partners, unions };
 }
@@ -121,9 +148,7 @@ export function siblingsOf(g: Graph, id: string): string[] {
   for (const parent of g.parents.get(id) ?? []) {
     for (const child of g.children.get(parent) ?? []) if (child !== id) out.add(child);
   }
-  return [...out].sort(
-    (x, y) => (dateValue(g.byId.get(x)!.birthDate) ?? Infinity) - (dateValue(g.byId.get(y)!.birthDate) ?? Infinity),
-  );
+  return [...out].sort(byAge(g.byId));
 }
 
 export function fullName(p: Person): string {

@@ -1,0 +1,323 @@
+/**
+ * The tree as the server holds it, read into the shape the screens use, and the
+ * changes the screens make, sent back through the database's own tables and functions.
+ *
+ * The server sends only what the signed-in account may see and refuses what it may
+ * not change. Nothing here decides either; it only reports what the server did.
+ */
+import type { Family, FieldGroup, Gender, Person, TreeData, Union, Visibility } from '../types';
+import { Refusal, type Row, type Store } from './backend';
+import { isDeceased } from './graph';
+import { GROUP_LABEL } from './privacy';
+import type { NewRelative, RelativeKind } from './store';
+
+const GROUPS: FieldGroup[] = ['identity', 'about', 'heritage', 'birthday', 'personal', 'contact'];
+
+/** The table that holds each group of details. */
+const GROUP_TABLE: Record<FieldGroup, string> = {
+  identity: 'person_identity',
+  about: 'person_about',
+  heritage: 'person_heritage',
+  birthday: 'person_birthday',
+  personal: 'person_personal',
+  contact: 'person_contact',
+};
+
+/** Where the plain text details live: the group, the name in the app, the column in the table. */
+const TEXT_COLUMNS: [group: FieldGroup, field: keyof Person, column: string][] = [
+  ['identity', 'given', 'given'],
+  ['identity', 'surname', 'surname'],
+  ['identity', 'maidenName', 'maiden_name'],
+  ['identity', 'nativeName', 'native_name'],
+  ['identity', 'nickname', 'nickname'],
+  ['identity', 'photo', 'photo'],
+  ['about', 'occupation', 'occupation'],
+  ['about', 'city', 'city'],
+  ['about', 'bio', 'bio'],
+  ['heritage', 'gotra', 'gotra'],
+  ['heritage', 'kuldevta', 'kuldevta'],
+  ['heritage', 'nativeVillage', 'native_village'],
+  ['heritage', 'rashi', 'rashi'],
+  ['heritage', 'nakshatra', 'nakshatra'],
+  ['personal', 'bloodGroup', 'blood_group'],
+  ['contact', 'phone', 'phone'],
+  ['contact', 'email', 'email'],
+  ['contact', 'whatsapp', 'whatsapp'],
+  ['contact', 'instagram', 'instagram'],
+  ['contact', 'facebook', 'facebook'],
+  ['contact', 'linkedin', 'linkedin'],
+];
+
+/** These two are never empty in the table; an unknown name is stored as ''. */
+const NEVER_NULL = new Set(['given', 'surname']);
+
+const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+const pad = (n: number, width = 2) => String(n).padStart(width, '0');
+
+export interface DateParts {
+  year: number;
+  month?: number;
+  day?: number;
+}
+
+/** Reads 1962, 1962-08 or 1962-08-15. Null when it is not a date written that way. */
+export function dateParts(value: string | undefined): DateParts | null {
+  const m = /^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec((value ?? '').trim());
+  if (!m) return null;
+  const year = +m[1];
+  const month = m[2] === undefined ? undefined : +m[2];
+  const day = m[3] === undefined ? undefined : +m[3];
+  if (year < 1 || (month !== undefined && (month < 1 || month > 12)) || (day !== undefined && (day < 1 || day > 31))) return null;
+  return { year, month, day };
+}
+
+/** A date the way the tables keep it: 1962, 1962-08 or 1962-08-15, with two digits for month and day. */
+function storedDate(value: string | undefined): string | null {
+  const d = dateParts(value);
+  if (!d) return null;
+  return pad(d.year, 4) + (d.month ? `-${pad(d.month)}` + (d.day ? `-${pad(d.day)}` : '') : '');
+}
+
+/**
+ * Everything the signed-in account may read, as a tree. Null when the account has
+ * not claimed anyone yet: the server shows such an account nothing.
+ */
+export async function loadTree(store: Store): Promise<TreeData | null> {
+  const [claim] = await store.rows('person_claims', ['person_id']);
+  if (!claim) return null;
+
+  const [
+    people, families, members, admins, links, parentLinks, unions, unionDetails,
+    identity, about, heritage, birthday, personal, contact, levels, order, ended,
+  ] = await Promise.all([
+    store.rows('people', ['id']),
+    store.rows('families', ['id']),
+    store.rows('family_members', ['family_id', 'person_id']),
+    store.rows('family_admins', ['family_id', 'person_id']),
+    store.rows('family_links', ['family_a', 'family_b']),
+    store.rows('parent_links', ['child_id', 'parent_id']),
+    store.rows('unions', ['id']),
+    store.rows('union_details', ['union_id']),
+    store.rows('person_identity', ['person_id']),
+    store.rows('person_about', ['person_id']),
+    store.rows('person_heritage', ['person_id']),
+    store.rows('person_birthday', ['person_id']),
+    store.rows('person_personal', ['person_id']),
+    store.rows('person_contact', ['person_id']),
+    store.rows('person_visibility', ['person_id', 'field_group']),
+    store.rows('sibling_order', ['parent_id', 'child_id'], true),
+    store.rows('ended_unions', ['union_id'], true),
+  ]);
+
+  const byId = new Map<string, Person>();
+  for (const row of people) {
+    const id = String(row.id);
+    byId.set(id, { id, given: '', surname: '', gender: (row.gender as Gender) ?? 'o', parents: [], families: [], seen: [] });
+  }
+  const person = (id: unknown) => byId.get(String(id));
+
+  // Each group arrives only for the people who share it with this account.
+  const sent: Record<FieldGroup, Row[]> = { identity, about, heritage, birthday, personal, contact };
+  for (const group of GROUPS) {
+    for (const row of sent[group]) {
+      const p = person(row.person_id);
+      if (!p) continue;
+      p.seen!.push(group);
+      const bag = p as unknown as Record<string, unknown>;
+      for (const [g, field, column] of TEXT_COLUMNS) {
+        if (g !== group) continue;
+        const value = text(row[column]);
+        if (value !== undefined) bag[field] = value;
+      }
+    }
+  }
+  for (const row of identity) {
+    const p = person(row.person_id);
+    if (!p) continue;
+    p.deathDate = text(row.death_date);
+    if (row.deceased || p.deathDate) p.deceased = true;
+  }
+
+  // The year of birth and the day are shared separately, so either can arrive without the other.
+  const years = new Map(personal.map((row) => [String(row.person_id), row.birth_year as number | null]));
+  const days = new Map(birthday.map((row) => [String(row.person_id), row]));
+  for (const p of byId.values()) {
+    const year = years.get(p.id);
+    const month = days.get(p.id)?.birth_month as number | null | undefined;
+    const day = days.get(p.id)?.birth_day as number | null | undefined;
+    if (year) p.birthDate = pad(year, 4) + (month ? `-${pad(month)}` + (day ? `-${pad(day)}` : '') : '');
+    else if (month && day) p.birthday = `${pad(month)}-${pad(day)}`;
+  }
+
+  for (const row of levels) {
+    const p = person(row.person_id);
+    if (p) p.visibility = { ...p.visibility, [row.field_group as FieldGroup]: row.level as Visibility };
+  }
+
+  const familyList: Family[] = families
+    .map((row) => ({ id: String(row.id), name: String(row.name), nativeName: text(row.native_name), color: String(row.color), admins: [] as string[] }))
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  const familyById = new Map(familyList.map((f) => [f.id, f]));
+  for (const row of admins) familyById.get(String(row.family_id))?.admins.push(String(row.person_id));
+  for (const row of members) {
+    if (familyById.has(String(row.family_id))) person(row.person_id)?.families.push(String(row.family_id));
+  }
+  for (const p of byId.values()) p.families.sort();
+
+  // Only parents by birth: the screens do not know step-parents yet.
+  for (const row of parentLinks) {
+    if (row.kind !== 'birth' || !person(row.parent_id)) continue;
+    person(row.child_id)?.parents.push(String(row.parent_id));
+  }
+  const fatherFirst = (id: string) => (byId.get(id)!.gender === 'm' ? 0 : 1);
+  for (const p of byId.values()) p.parents.sort((a, b) => fatherFirst(a) - fatherFirst(b) || (a < b ? -1 : 1));
+
+  for (const row of order) {
+    const p = person(row.child_id);
+    if (p && typeof row.birth_order === 'number') p.places = { ...p.places, [String(row.parent_id)]: row.birth_order };
+  }
+
+  const married = new Map(unionDetails.map((row) => [String(row.union_id), text(row.married_on)]));
+  const endings = new Map(ended.map((row) => [String(row.union_id), row.by_death ? ('death' as const) : ('parted' as const)]));
+  const unionList: Union[] = unions.map((row) => {
+    const id = String(row.id);
+    const union: Union = { id, a: String(row.partner_a), b: String(row.partner_b) };
+    if (married.get(id)) union.marriedOn = married.get(id);
+    if (endings.has(id)) union.ended = endings.get(id);
+    return union;
+  });
+
+  return {
+    version: 1,
+    people: [...byId.values()],
+    unions: unionList,
+    families: familyList,
+    links: links.map((row) => [String(row.family_a), String(row.family_b)]),
+    meId: String(claim.person_id),
+  };
+}
+
+/** Why the server turned something down, in plain words. `notAllowed` says it for a plain "no". */
+export function explain(error: unknown, notAllowed = 'You are not allowed to change this.'): string {
+  if (error instanceof Refusal) {
+    if (error.code === 'network') return 'Could not reach the server. Check your connection and try again.';
+    if (error.code === '42501') return notAllowed;
+    // The database words these for people: "Add a first name to continue."
+    if (error.code === '22023') return error.message;
+    if (error.code.startsWith('22') || error.code.startsWith('23')) {
+      return 'This is too long, or not written the way the tree expects. Shorten it or check the dates, then try again.';
+    }
+  }
+  return 'Something went wrong and this was not saved. Try again in a little while.';
+}
+
+const sameText = (a: unknown, b: unknown) => (a ?? '') === (b ?? '');
+
+/**
+ * Saves the difference between a profile as it was and as it was edited, one
+ * group of details at a time, as the database's rules are per group. Returns one
+ * plain line for each part the server refused; an empty list means all was saved.
+ */
+export async function savePerson(store: Store, before: Person, after: Person): Promise<string[]> {
+  const problems: string[] = [];
+  const who = after.given || before.given || 'this person';
+  const attempt = async (label: string, run: () => Promise<boolean>, notAllowed?: string) => {
+    try {
+      if (!(await run())) problems.push(`${label}: ${(notAllowed ?? 'You are not allowed to change this.').replace(/^./, (c) => c.toLowerCase())}`);
+    } catch (error) {
+      problems.push(`${label}: ${explain(error, notAllowed).replace(/^./, (c) => c.toLowerCase())}`);
+    }
+  };
+
+  const changes: Partial<Record<FieldGroup, Row>> = {};
+  const set = (group: FieldGroup, column: string, value: unknown) => {
+    changes[group] = { ...changes[group], [column]: value };
+  };
+
+  const was = before as unknown as Record<string, unknown>;
+  const now = after as unknown as Record<string, unknown>;
+  for (const [group, field, column] of TEXT_COLUMNS) {
+    if (!sameText(was[field], now[field])) set(group, column, text(now[field]) ?? (NEVER_NULL.has(column) ? '' : null));
+  }
+
+  const passed = isDeceased(after);
+  const passing = passed && !isDeceased(before);
+  if (passed !== isDeceased(before)) set('identity', 'deceased', passed);
+  if (!sameText(before.deathDate, passed ? after.deathDate : undefined)) set('identity', 'death_date', passed ? storedDate(after.deathDate) : null);
+
+  if (!sameText(before.birthDate, after.birthDate)) {
+    const from = dateParts(before.birthDate);
+    const to = dateParts(after.birthDate);
+    if ((from?.year ?? null) !== (to?.year ?? null)) set('personal', 'birth_year', to?.year ?? null);
+    if ((from?.month ?? null) !== (to?.month ?? null) || (from?.day ?? null) !== (to?.day ?? null)) {
+      set('birthday', 'birth_month', to?.month ?? null);
+      set('birthday', 'birth_day', to?.day ?? null);
+    }
+  }
+
+  if (before.gender !== after.gender) {
+    await attempt('Gender', () => store.change('people', 'id', after.id, { gender: after.gender }));
+  }
+  for (const group of GROUPS) {
+    const values = changes[group];
+    if (!values) continue;
+    const notAllowed =
+      group === 'identity' && passing
+        ? `Only someone who can see ${who}’s age and blood group can record that they have passed away.`
+        : group === 'birthday'
+          ? 'Only someone who can also see the year of birth can change the birthday.'
+          : undefined;
+    await attempt(GROUP_LABEL[group], () => store.change(GROUP_TABLE[group], 'person_id', after.id, values), notAllowed);
+  }
+
+  for (const group of GROUPS) {
+    const level = after.visibility?.[group];
+    if (level === before.visibility?.[group]) continue;
+    await attempt(
+      `Who can see “${GROUP_LABEL[group]}”`,
+      async () => {
+        await store.call('set_visibility', { target_person: after.id, target_group: group, new_level: level ?? null });
+        return true;
+      },
+      `Only ${who} can choose this once they have an account of their own.`,
+    );
+  }
+
+  return problems;
+}
+
+/** Adds a parent, partner, sibling or child through the database's function. Returns the new person's id. */
+export async function addRelative(store: Store, kind: RelativeKind, baseId: string, draft: NewRelative): Promise<string> {
+  const born = dateParts(draft.birthDate);
+  const args: Row = { base_id: baseId, kind, given: draft.given.trim(), surname: draft.surname.trim(), gender: draft.gender };
+  if (kind === 'child' && draft.otherParentId) args.other_parent_id = draft.otherParentId;
+  if (draft.deceased) args.deceased = true;
+  if (born) {
+    args.birth_year = born.year;
+    if (born.month) args.birth_month = born.month;
+    if (born.month && born.day) args.birth_day = born.day;
+  }
+  return String(await store.call('add_relative', args));
+}
+
+/** What to say when the server will not add a relative. It gives the same "no" for every reason, on purpose. */
+export const CANNOT_ADD =
+  'This relative could not be added. You can add relatives to your own profile, and to profiles you look after that have no account yet. ' +
+  'When someone else who has an account would gain a close relative, they have to agree first, and asking them is not possible yet.';
+
+export interface NewFamily {
+  familyName: string;
+  given: string;
+  surname: string;
+  gender: Gender;
+}
+
+/** Starts a new tree with the signed-in account as its first member and admin. */
+export async function startFamily(store: Store, draft: NewFamily): Promise<void> {
+  await store.call('start_family', {
+    family_name: draft.familyName.trim(),
+    given: draft.given.trim(),
+    surname: draft.surname.trim(),
+    gender: draft.gender,
+  });
+}

@@ -170,8 +170,10 @@ describe('removing a person with no account', () => {
       expect(await db.act(db.user('advik'), (q) => q('select state from my_claim()'))).toEqual([{ state: 'waiting' }]);
       await remove('mahesh', 'advik');
       expect(await db.act(db.user('advik'), (q) => q('select state from my_claim()'))).toEqual([{ state: 'cancelled' }]);
-      expect((await db.act(db.user('sneha'), (q) => q<{ state: string }>('select state from my_requests()'))).map((r) => r.state)).toEqual(['withdrawn']);
+      // While he is removed, nobody is shown a request about him; once he is back it reads as withdrawn.
+      expect(await db.act(db.user('sneha'), (q) => q('select state from my_requests()'))).toEqual([]);
       await restore('mahesh', 'advik');
+      expect((await db.act(db.user('sneha'), (q) => q<{ state: string }>('select state from my_requests()'))).map((r) => r.state)).toEqual(['withdrawn']);
       // A used code stays used; a fresh invitation works again after restoring.
       const second = (await db.act(db.user('mahesh'), (q) => call(q, 'create_invitation', { profile_id: db.person('advik') })))[0] as { code: string };
       await remove('mahesh', 'advik');
@@ -281,6 +283,22 @@ describe('bringing someone back', () => {
           }
         });
       }
+    });
+  });
+});
+
+describe('removal and requests', () => {
+  it('never deletes a removed person, even when the request that added them is refused, and shows no request about them', async () => {
+    await db.sandbox(async () => {
+      const child = await db.act(db.user('megha'), (q) => value(q, 'ask_to_add_relative', { base_id: db.person('megha'), kind: 'child', given: 'Meera', other_parent_id: db.person('karan') }));
+      await db.act(db.user('megha'), (q) => call(q, 'remove_person', { person_id: child }));
+      expect(await db.act(db.user('karan'), (q) => q('select 1 from my_requests()'))).toEqual([]);
+      expect(await db.act(db.user('megha'), (q) => q('select 1 from my_sent_requests()'))).toEqual([]);
+      // Karan answers the request all the same: the person is still there, and can be brought back.
+      const [row] = await db.admin<{ id: string }>(`select id from requests where about_person = $1`, [child]);
+      await db.act(db.user('karan'), (q) => call(q, 'answer_request', { request_id: row.id, accept: false }));
+      expect(await db.admin('select 1 from people where id = $1', [child])).toHaveLength(1);
+      expect(await db.admin('select 1 from removed_people where person_id = $1', [child])).toHaveLength(1);
     });
   });
 });

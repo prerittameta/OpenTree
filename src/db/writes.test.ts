@@ -187,7 +187,7 @@ describe('widening your own view by writing', () => {
         `select private.real_user()`,
         `select private.is_removed('${db.person('prakash')}')`,
         `select private.code_hash('0123456789abcdef0123456789abcdef')`,
-        `select * from private.close_with_accounts('${db.person('prakash')}')`,
+        `select * from private.tree_of_core('${db.person('prakash')}', false)`,
         `select private.relation_of('${db.person('aditi')}', '${db.person('prakash')}')`,
         `select private.settle_claim('${NOBODY}')`,
         `select private.undo_relative('${db.person('prakash')}', null)`,

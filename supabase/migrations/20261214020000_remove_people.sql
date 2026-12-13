@@ -28,9 +28,10 @@ as $$
      and not exists (select 1 from public.removed_people r where r.person_id = c.person_id);
 $$;
 
--- Everyone in a person's tree, as in the previous migrations, less the people who have
--- been removed. A removed person has no tree of their own either.
-create or replace function private.tree_of(p_viewer uuid) returns table (person_id uuid, near integer)
+-- Everyone in a person's tree, as in the previous migrations. With p_hide_removed, less the
+-- people who have been removed, and a removed person has no tree of their own either; the
+-- claim code asks without it, because a removed person is still someone's close relative.
+create function private.tree_of_core(p_viewer uuid, p_hide_removed boolean) returns table (person_id uuid, near integer)
   language sql stable security definer set search_path = ''
 as $$
   select t.person_id, min(t.near)
@@ -86,9 +87,17 @@ as $$
      and not exists (select 1 from public.claim_holds h
                       where h.person_id = t.person_id and p_viewer = any (h.waits_for))
      -- A removed person is shown to nobody, and sees nobody.
-     and not exists (select 1 from public.removed_people r
-                      where r.person_id = t.person_id or r.person_id = p_viewer)
+     and (not p_hide_removed
+          or not exists (select 1 from public.removed_people r
+                          where r.person_id = t.person_id or r.person_id = p_viewer))
    group by t.person_id;
+$$;
+
+-- A person's tree as the rules see it: removed people are left out.
+create or replace function private.tree_of(p_viewer uuid) returns table (person_id uuid, near integer)
+  language sql stable security definer set search_path = ''
+as $$
+  select c.person_id, c.near from private.tree_of_core(p_viewer, true) c;
 $$;
 
 -- Who looks after a family is shown only for people who can be seen.
@@ -246,6 +255,7 @@ as $$
    order by r.removed_at desc, r.person_id;
 $$;
 
+revoke all on function private.tree_of_core(uuid, boolean) from public, anon, authenticated;
 revoke all on function public.remove_person(uuid), public.restore_person(uuid), public.my_removed() from public, anon, authenticated;
 grant execute on function public.remove_person(uuid), public.restore_person(uuid), public.my_removed() to authenticated;
 

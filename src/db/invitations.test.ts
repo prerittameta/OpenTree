@@ -382,6 +382,73 @@ describe('a claim needs every close relative who has an account', () => {
   });
 });
 
+describe('what the review found', () => {
+  it('still asks a close relative who has removed themselves, and waits until they are back to answer', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik']);
+      await db.act(db.user('sneha'), (q) => call(q, 'remove_person', { person_id: db.person('sneha') }));
+      const { code } = await invite('mahesh', 'advik');
+      expect((await redeem(db.user('advik'), code))[0].status).toBe('waiting');
+      const [forRohit] = await requestsOf('rohit');
+      await answer('rohit', forRohit.request_id, true);
+      // His mother is out of sight, and the claim has not gone through behind her back.
+      expect(await claimed('advik')).toEqual([]);
+      expect(await requestsOf('sneha')).toEqual([]);
+      await db.act(db.user('sneha'), (q) => call(q, 'restore_person', { person_id: db.person('sneha') }));
+      const [forSneha] = await requestsOf('sneha');
+      expect(forSneha).toMatchObject({ kind: 'claim', state: 'open' });
+      await answer('sneha', forSneha.request_id, true);
+      expect(await claimed('advik')).toEqual([db.user('advik')]);
+    });
+  });
+
+  it('asks a relative who got an account first, so two relatives cannot each be claimed without the other agreeing', async () => {
+    await db.sandbox(async () => {
+      // Rohit's parents, half-sister, wife and son have no accounts, so nobody has to agree to his claim.
+      await unclaim(db, ['advik', 'rohit', 'sneha', 'dinesh', 'anita', 'priya']);
+      const first = await invite('mahesh', 'rohit');
+      expect((await redeem(db.user('rohit'), first.code))[0].status).toBe('claimed');
+      // His son is now close to someone who has an account, who must agree.
+      const second = await invite('mahesh', 'advik');
+      expect((await redeem(db.user('advik'), second.code))[0].status).toBe('waiting');
+      expect((await requestsOf('rohit')).map((r) => r.kind)).toEqual(['claim']);
+    });
+  });
+
+  it('does not hand on the role of admin with a profile', async () => {
+    await db.sandbox(async () => {
+      // Arjun's account is gone but he is still listed as an admin of the Sharmas. Whoever claims him is not.
+      await unclaim(db, ['arjun']);
+      const { code } = await invite('mahesh', 'arjun');
+      await redeem(db.user('arjun'), code);
+      for (const who of ['suresh', 'meena', 'aditi', 'ishita', 'kabir', 'myra']) {
+        const rows = await requestsOf(who);
+        for (const r of rows.filter((x) => x.state === 'open')) await answer(who, r.request_id, true);
+      }
+      expect(await claimed('arjun')).toEqual([db.user('arjun')]);
+      expect((await db.admin<{ person_id: string }>('select person_id from family_admins where family_id = $1', [db.family('sharma')])).map((r) => db.nameOf(r.person_id))).toEqual(['mahesh']);
+    });
+  });
+
+  it('is refused when the one who made the invitation has been removed, or the account was removed itself', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik', 'rohit', 'sneha']);
+      const { code } = await invite('mahesh', 'advik');
+      await unclaim(db, ['mahesh']);
+      await db.act(db.user('arjun'), (q) => call(q, 'remove_person', { person_id: db.person('mahesh') }));
+      await db.act(db.user('advik'), async (q) => expect((await refusedCall(q, 'redeem_invitation', { code })).message).toBe(SAME_REFUSAL));
+    });
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik', 'rohit', 'sneha']);
+      const { code } = await invite('mahesh', 'advik');
+      // Aditi removed herself: her account is not a new one.
+      await db.act(db.user('aditi'), (q) => call(q, 'remove_person', { person_id: db.person('aditi') }));
+      await db.act(db.user('aditi'), async (q) => expect((await refusedCall(q, 'redeem_invitation', { code })).message).toBe(SAME_REFUSAL));
+      expect(await db.admin('select 1 from claim_attempts')).toEqual([]);
+    });
+  });
+});
+
 describe('a claim on a profile that is on hold', () => {
   /** A new sibling of Om, added by Arjun next to someone Arjun cannot see. Om has an account and is waited for. */
   async function heldProfile(): Promise<string> {

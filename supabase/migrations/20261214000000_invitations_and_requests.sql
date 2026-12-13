@@ -9,7 +9,8 @@
 --     account must agree first, except the person who made the invitation. One
 --     refusal ends the claim.
 --   * A profile on hold is released only by the account it waits for, who agrees or
---     refuses. Nobody else, and not the project owner's habit of emptying a list.
+--     refuses. Nobody else can answer for them. (The project owner, with the secret key,
+--     can still change the list.)
 --   * Where the rules refused because another account must act (a second parent, a new
 --     brother or sister, a change to a marriage between two accounts), there is now a
 --     request that the other person accepts or declines. Nothing changes for them until
@@ -135,14 +136,21 @@ as $$
     from (select lower(regexp_replace(coalesce(p_code, ''), '[^0-9a-fA-F]', '', 'g')) as hex) s;
 $$;
 
--- The close relatives of a profile who have an account: the ones who would gain a
--- close relative if the profile were claimed.
-create function private.close_with_accounts(p_person uuid) returns setof uuid
-  language sql stable security definer set search_path = ''
+-- Runs before every claim, whoever makes it: as before, and a removed person cannot be claimed.
+create or replace function private.lock_claimed_person() returns trigger
+  language plpgsql security definer set search_path = ''
 as $$
-  select t.person_id
-    from private.tree_of(p_person) t
-   where t.near = 1 and exists (select 1 from public.person_claims c where c.person_id = t.person_id);
+begin
+  perform 1 from public.people p where p.id = new.person_id for update;
+  if private.is_removed(new.person_id) then
+    raise exception 'This profile cannot be claimed.' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.claim_holds h
+              where h.person_id = new.person_id and cardinality(h.waits_for) > 0) then
+    raise exception 'This profile cannot be claimed until its close relatives have agreed.' using errcode = '42501';
+  end if;
+  return new;
+end;
 $$;
 
 -- How a profile stands to the person asked about it, in one word, from the raw links.
@@ -189,11 +197,11 @@ begin
   end loop;
   delete from public.unions u where u.id = (p_payload ->> 'union')::uuid;
 
+  -- Nothing is deleted from a person who has been removed: they may be brought back.
   if not exists (select 1 from public.parent_links l where l.child_id = p_about or l.parent_id = p_about)
-     and not exists (select 1 from public.unions u where p_about in (u.partner_a, u.partner_b)) then
+     and not exists (select 1 from public.unions u where p_about in (u.partner_a, u.partner_b))
+     and not private.is_removed(p_about) then
     delete from public.people p where p.id = p_about;
-  else
-    update public.claim_holds h set waits_for = '{}' where h.person_id = p_about;
   end if;
 end;
 $$;
@@ -216,11 +224,25 @@ declare
   a public.claim_attempts;
   v_inviter uuid;
   v_holders uuid[];
+  v_close uuid[];
+  v_locked uuid[] := '{}';
   v_needed uuid[];
 begin
   select * into a from public.claim_attempts t where t.id = p_attempt and t.state = 'waiting' for update;
   if not found then
     return;
+  end if;
+
+  -- The profile and its close relatives, removed ones too, are locked in a fixed order and
+  -- looked at again, so that two claims on relatives of each other cannot both go through
+  -- without having asked the other.
+  if a.person_id is not null then
+    loop
+      v_close := array(select c.person_id from private.tree_of_core(a.person_id, false) c where c.near <= 1);
+      exit when v_close <@ v_locked;
+      perform 1 from public.people p where p.id = any (v_close) order by p.id for update;
+      v_locked := v_locked || v_close;
+    end loop;
   end if;
 
   if a.person_id is null or private.is_removed(a.person_id)
@@ -232,7 +254,11 @@ begin
 
   select i.created_by into v_inviter from public.invitations i where i.id = a.invitation_id;
   v_holders := coalesce((select h.waits_for from public.claim_holds h where h.person_id = a.person_id), '{}');
-  v_needed := array(select r from private.close_with_accounts(a.person_id) r where r is distinct from v_inviter);
+  -- Everyone close who has an account must agree, one who has been removed included: they
+  -- are asked, and the claim waits until they are back to answer.
+  v_needed := array(select c.person_id from public.person_claims c
+                     where c.person_id = any (v_close) and c.person_id <> a.person_id
+                       and c.person_id is distinct from v_inviter);
 
   insert into public.requests (kind, asked_person, about_person, sent_by, attempt_id)
   select 'claim', r, a.person_id, v_inviter, a.id
@@ -257,6 +283,8 @@ begin
     return;
   end if;
 
+  -- The role of admin is not handed on with a profile: whoever claims it starts without it.
+  delete from public.family_admins f where f.person_id = a.person_id;
   insert into public.person_claims (person_id, user_id) values (a.person_id, a.user_id);
   update public.claim_attempts t set state = 'claimed', ended_at = now() where t.id = a.id;
 end;
@@ -610,7 +638,7 @@ begin
       join public.person_identity m on m.person_id = i.created_by
      where i.code_hash = v_hash
        and i.used_at is null and i.replaced_at is null and i.expires_at > now()
-       and not private.is_removed(i.person_id)
+       and not private.is_removed(i.person_id) and not private.is_removed(i.created_by)
        and not exists (select 1 from public.person_claims c where c.person_id = i.person_id)
        and not exists (select 1 from public.claim_attempts a where a.state = 'waiting' and a.person_id = i.person_id);
   if not found then
@@ -636,13 +664,15 @@ declare
   i public.invitations;
   v_attempt uuid;
 begin
-  if v_user is null or private.viewer() is not null or v_hash is null then
+  -- An account that has claimed anyone, even someone now removed, is not a new account.
+  if v_user is null or v_hash is null
+     or exists (select 1 from public.person_claims c where c.user_id = v_user) then
     raise exception 'This invitation cannot be used.' using errcode = '42501';
   end if;
   select * into i from public.invitations n where n.code_hash = v_hash for update;
   if not found
      or i.used_at is not null or i.replaced_at is not null or i.expires_at <= now()
-     or private.is_removed(i.person_id)
+     or private.is_removed(i.person_id) or private.is_removed(i.created_by)
      or exists (select 1 from public.person_claims c where c.person_id = i.person_id)
      or exists (select 1 from public.claim_attempts a
                  where a.state = 'waiting' and (a.user_id = v_user or a.person_id = i.person_id)) then
@@ -650,9 +680,14 @@ begin
   end if;
 
   update public.invitations n set used_at = now(), used_by = v_user where n.id = i.id;
-  insert into public.claim_attempts (invitation_id, person_id, user_id)
-  values (i.id, i.person_id, v_user)
-  returning id into v_attempt;
+  begin
+    insert into public.claim_attempts (invitation_id, person_id, user_id)
+    values (i.id, i.person_id, v_user)
+    returning id into v_attempt;
+  exception when unique_violation then
+    -- Two uses at once: the same refusal, with nothing of the table in it.
+    raise exception 'This invitation cannot be used.' using errcode = '42501';
+  end;
   perform private.settle_claim(v_attempt);
 
   return query select a.state, a.person_id from public.claim_attempts a where a.id = v_attempt;
@@ -915,6 +950,7 @@ as $$
     from public.requests q
    where private.viewer() is not null
      and q.asked_person = private.viewer()
+     and not private.is_removed(q.about_person)
      and (q.state = 'open' or q.answered_at > now() - interval '30 days')
    order by q.created_at desc, q.id;
 $$;
@@ -932,6 +968,7 @@ as $$
    where private.viewer() is not null
      and q.sent_by = private.viewer()
      and q.kind in ('relative', 'union')
+     and not private.is_removed(q.about_person)
      and q.asked_person = any (array(select private.my_tree()))
    order by q.created_at desc, q.id;
 $$;
@@ -946,7 +983,6 @@ revoke all on function
   private.real_user(),
   private.is_removed(uuid),
   private.code_hash(text),
-  private.close_with_accounts(uuid),
   private.relation_of(uuid, uuid),
   private.undo_relative(uuid, jsonb),
   private.settle_claim(uuid),

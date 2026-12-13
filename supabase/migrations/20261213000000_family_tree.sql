@@ -545,11 +545,11 @@ create function private.visible_union_details() returns setof uuid
 as $$
   select u.id
     from public.unions u
-   where u.partner_a in (select private.my_tree())
-     and u.partner_b in (select private.my_tree())
+   where u.partner_a = any (array(select private.my_tree()))
+     and u.partner_b = any (array(select private.my_tree()))
      and (private.viewer() in (u.partner_a, u.partner_b)
-          or (u.partner_a in (select private.visible_people('personal'))
-              and u.partner_b in (select private.visible_people('personal'))));
+          or (u.partner_a = any (array(select private.visible_people('personal')))
+              and u.partner_b = any (array(select private.visible_people('personal')))));
 $$;
 
 -- The couples the signed-in account may know of at all. Both must be in the viewer's
@@ -561,10 +561,10 @@ as $$
   select u.id
     from public.unions u
     left join public.union_details d on d.union_id = u.id
-   where u.partner_a in (select private.my_tree())
-     and u.partner_b in (select private.my_tree())
+   where u.partner_a = any (array(select private.my_tree()))
+     and u.partner_b = any (array(select private.my_tree()))
      and (d.ended_by is null or d.ended_by = 'death'
-          or u.id in (select private.visible_union_details()));
+          or u.id = any (array(select private.visible_union_details())));
 $$;
 
 create function private.can_see_union(p_union uuid) returns boolean
@@ -600,46 +600,50 @@ alter table public.person_personal enable row level security;
 alter table public.person_contact enable row level security;
 alter table public.person_visibility enable row level security;
 
+-- Each rule compares a row with a list worked out once for the request. Written
+-- as "= any (array(...))" so that Postgres can look rows up by their key instead of
+-- reading the whole table.
+
 -- The shape of the tree: who is in it and how they are joined. A locked card is
 -- exactly this and nothing more.
 
 create policy "People in my tree" on public.people
   for select to authenticated
-  using (id in (select private.my_tree()));
+  using (id = any (array(select private.my_tree())));
 
 create policy "My families and the families linked to them" on public.families
   for select to authenticated
-  using (id in (select private.visible_families()));
+  using (id = any (array(select private.visible_families())));
 
 create policy "Memberships of people in my tree, in families I can see" on public.family_members
   for select to authenticated
-  using (person_id in (select private.my_tree()) and family_id in (select private.visible_families()));
+  using (person_id = any (array(select private.my_tree())) and family_id = any (array(select private.visible_families())));
 
 create policy "Admins of my own families" on public.family_admins
   for select to authenticated
-  using (family_id in (select private.my_families()));
+  using (family_id = any (array(select private.my_families())));
 
 create policy "Links that involve my own families" on public.family_links
   for select to authenticated
-  using (family_a in (select private.my_families()) or family_b in (select private.my_families()));
+  using (family_a = any (array(select private.my_families())) or family_b = any (array(select private.my_families())));
 
 -- A step-parent link says more than the shape of the tree, so it also needs both names to be visible.
 create policy "Parent links between people in my tree" on public.parent_links
   for select to authenticated
   using (
-    child_id in (select private.my_tree()) and parent_id in (select private.my_tree())
+    child_id = any (array(select private.my_tree())) and parent_id = any (array(select private.my_tree()))
     and (kind = 'birth'
-         or (child_id in (select private.visible_people('identity'))
-             and parent_id in (select private.visible_people('identity'))))
+         or (child_id = any (array(select private.visible_people('identity')))
+             and parent_id = any (array(select private.visible_people('identity')))))
   );
 
 create policy "Couples in my tree" on public.unions
   for select to authenticated
-  using (id in (select private.visible_unions()));
+  using (id = any (array(select private.visible_unions())));
 
 create policy "Details of couples I am part of or close to both of" on public.union_details
   for select to authenticated
-  using (union_id in (select private.visible_union_details()));
+  using (union_id = any (array(select private.visible_union_details())));
 
 create policy "My own claim" on public.person_claims
   for select to authenticated
@@ -650,69 +654,69 @@ create policy "My own claim" on public.person_claims
 
 create policy "Read name and photo when allowed" on public.person_identity
   for select to authenticated
-  using (person_id in (select private.visible_people('identity')));
+  using (person_id = any (array(select private.visible_people('identity'))));
 
 create policy "Edit name and photo when allowed" on public.person_identity
   for update to authenticated
-  using (person_id in (select private.writable_people('identity')))
+  using (person_id = any (array(select private.writable_people('identity'))))
   -- The new row is checked before it is stored, so the function still reads the old
   -- row when it asks whether the person was already marked as passed away.
   with check (private.can_write_identity(person_id, deceased or death_date is not null));
 
 create policy "Read about when allowed" on public.person_about
   for select to authenticated
-  using (person_id in (select private.visible_people('about')));
+  using (person_id = any (array(select private.visible_people('about'))));
 
 create policy "Edit about when allowed" on public.person_about
   for update to authenticated
-  using (person_id in (select private.writable_people('about')))
-  with check (person_id in (select private.writable_people('about')));
+  using (person_id = any (array(select private.writable_people('about'))))
+  with check (person_id = any (array(select private.writable_people('about'))));
 
 create policy "Read roots when allowed" on public.person_heritage
   for select to authenticated
-  using (person_id in (select private.visible_people('heritage')));
+  using (person_id = any (array(select private.visible_people('heritage'))));
 
 create policy "Edit roots when allowed" on public.person_heritage
   for update to authenticated
-  using (person_id in (select private.writable_people('heritage')))
-  with check (person_id in (select private.writable_people('heritage')));
+  using (person_id = any (array(select private.writable_people('heritage'))))
+  with check (person_id = any (array(select private.writable_people('heritage'))));
 
 create policy "Read birthday when allowed" on public.person_birthday
   for select to authenticated
-  using (person_id in (select private.visible_people('birthday')));
+  using (person_id = any (array(select private.visible_people('birthday'))));
 
 -- The day and month decide, with the year, whether someone counts as under 18, which
 -- in turn decides who sees their name. So changing them also needs sight of the year.
 create policy "Edit birthday when allowed" on public.person_birthday
   for update to authenticated
-  using (person_id in (select private.writable_people('birthday'))
-         and person_id in (select private.writable_people('personal')))
-  with check (person_id in (select private.writable_people('birthday'))
-              and person_id in (select private.writable_people('personal')));
+  using (person_id = any (array(select private.writable_people('birthday')))
+         and person_id = any (array(select private.writable_people('personal'))))
+  with check (person_id = any (array(select private.writable_people('birthday')))
+              and person_id = any (array(select private.writable_people('personal'))));
 
 create policy "Read age and blood group when allowed" on public.person_personal
   for select to authenticated
-  using (person_id in (select private.visible_people('personal')));
+  using (person_id = any (array(select private.visible_people('personal'))));
 
 create policy "Edit age and blood group when allowed" on public.person_personal
   for update to authenticated
-  using (person_id in (select private.writable_people('personal')))
-  with check (person_id in (select private.writable_people('personal')));
+  using (person_id = any (array(select private.writable_people('personal'))))
+  with check (person_id = any (array(select private.writable_people('personal'))));
 
 create policy "Read contact when allowed" on public.person_contact
   for select to authenticated
-  using (person_id in (select private.visible_people('contact')));
+  using (person_id = any (array(select private.visible_people('contact'))));
 
 create policy "Edit contact when allowed" on public.person_contact
   for update to authenticated
-  using (person_id in (select private.writable_people('contact')))
-  with check (person_id in (select private.writable_people('contact')));
+  using (person_id = any (array(select private.writable_people('contact'))))
+  with check (person_id = any (array(select private.writable_people('contact'))));
 
 -- The app tells a viewer how widely a named person shares each group, so the levels
 -- are readable by whoever can see the name. They are changed through set_visibility.
 create policy "Levels of people whose name I can see" on public.person_visibility
   for select to authenticated
-  using (person_id in (select private.visible_people('identity')));
+  using (person_id = any (array(select private.visible_people('identity'))));
 
 -- ---------------------------------------------------------------------------
 -- 6. Functions the browser may call
@@ -798,15 +802,15 @@ $$;
 --
 -- A new relative becomes close family to people already in the tree, and whoever
 -- later claims the new profile inherits that. So the caller must be able to act for
--- every person who gains a parent, a child or a partner by it: each is the caller,
--- or a profile with no account that the caller may edit. Nobody is given a relative
--- behind their back.
---   * child: the person, and the other parent if one is named.
---   * sibling: the person and each of their parents by birth.
+-- every person who gains a close relative by it: each is the caller, or a profile
+-- with no account that the caller may edit. Nobody is given a relative behind their back.
+--   * child: the person, the other parent if one is named, and the children either
+--     already has, who gain a brother or sister.
+--   * sibling: the person, each of their parents by birth, and those parents' children.
 --   * parent: the person and the parent they already have.
 --   * partner: the person. Pass married = false for partners who are together without marrying.
--- The new person joins the same families, as in the prototype. Adding a second parent
--- does not record a marriage between the two parents.
+-- The new person joins those of the same families that the caller belongs to.
+-- Adding a second parent does not record a marriage between the two parents.
 create function public.add_relative(
   base_id uuid,
   kind text,
@@ -826,13 +830,15 @@ declare
   v_families uuid[];
   v_parents uuid[];
   v_touched uuid[];
+  v_locked uuid[] := '{}';
   v_new uuid;
   v_union uuid;
   v_earlier integer;
 begin
   -- Everything is checked, the people involved are locked, and then everything is
-  -- checked again, so that nothing can change between the check and the write.
-  for v_round in 1..2 loop
+  -- checked again, until the people involved stop changing. So nothing can change
+  -- between the last check and the write.
+  loop
     -- The same refusal whether the person does not exist or is not yours to act for.
     if base_id is null or not coalesce(private.acts_for(base_id), false) then
       raise exception 'You are not allowed to do this.' using errcode = '42501';
@@ -848,50 +854,64 @@ begin
       from public.parent_links l where l.child_id = base_id and l.kind = 'birth';
     v_touched := array[base_id];
 
-    if kind = 'child' and other_parent_id is not null then
-      -- The other parent must be someone in your tree who is, or was, this person's
-      -- partner, or already has a child with them that you can see. The answer is the
-      -- same for someone who does not exist. Without this, naming any two people as
-      -- parents of one child would make them close family.
-      if other_parent_id = base_id
-         or not private.in_my_tree(other_parent_id)
-         or not (
-           exists (select 1 from public.unions u
-                    where u.partner_a = least(base_id, other_parent_id)
-                      and u.partner_b = greatest(base_id, other_parent_id)
-                      and private.can_see_union(u.id))
-           or exists (select 1 from public.parent_links x
-                        join public.parent_links y on y.child_id = x.child_id
-                       where x.parent_id = base_id and x.kind = 'birth'
-                         and y.parent_id = other_parent_id and y.kind = 'birth'
-                         and private.in_my_tree(x.child_id))
-         ) then
-        raise exception 'The other parent must be a partner of this person.' using errcode = '22023';
+    if kind = 'child' then
+      if other_parent_id is not null then
+        -- The other parent must be someone in your tree who is, or was, this person's
+        -- partner, or already has a child with them that you can see. The answer is the
+        -- same for someone who does not exist. Without this, naming any two people as
+        -- parents of one child would make them close family.
+        if other_parent_id = base_id
+           or not private.in_my_tree(other_parent_id)
+           or not (
+             exists (select 1 from public.unions u
+                      where u.partner_a = least(base_id, other_parent_id)
+                        and u.partner_b = greatest(base_id, other_parent_id)
+                        and private.can_see_union(u.id))
+             or exists (select 1 from public.parent_links x
+                          join public.parent_links y on y.child_id = x.child_id
+                         where x.parent_id = base_id and x.kind = 'birth'
+                           and y.parent_id = other_parent_id and y.kind = 'birth'
+                           and private.in_my_tree(x.child_id))
+           ) then
+          raise exception 'The other parent must be a partner of this person.' using errcode = '22023';
+        end if;
+        v_touched := v_touched || other_parent_id;
       end if;
-      v_touched := v_touched || other_parent_id;
-    elsif kind in ('sibling', 'parent') then
+      -- The children the parents already have gain a brother or sister.
+      v_touched := v_touched || array(
+        select l.child_id from public.parent_links l
+         where l.kind = 'birth' and l.parent_id in (base_id, other_parent_id));
+    elsif kind = 'sibling' then
+      -- A parent outside the caller's tree is not given away: it is as if there were none.
+      if not exists (select 1 from unnest(v_parents) as t(id) where private.in_my_tree(t.id)) then
+        raise exception 'Add a parent first, then siblings can be added.' using errcode = '22023';
+      end if;
+      v_touched := v_touched || v_parents || array(
+        select l.child_id from public.parent_links l
+         where l.kind = 'birth' and l.parent_id = any (v_parents));
+    elsif kind = 'parent' then
       v_touched := v_touched || v_parents;
     end if;
 
-    -- This also refuses when the person has a parent outside the caller's tree.
+    -- This also refuses when someone involved is outside the caller's tree.
     if exists (select 1 from unnest(v_touched) as t(id) where not coalesce(private.acts_for(t.id), false)) then
       raise exception 'You are not allowed to do this.' using errcode = '42501';
-    end if;
-    if kind = 'sibling' and cardinality(v_parents) = 0 then
-      raise exception 'Add a parent first, then siblings can be added.' using errcode = '22023';
     end if;
     if kind = 'parent' and cardinality(v_parents) >= 2 then
       raise exception 'A person can have at most two parents by birth.' using errcode = '22023';
     end if;
 
-    if v_round = 1 then
-      perform 1 from public.people p where p.id = any (v_touched) order by p.id for update;
-    end if;
+    exit when v_touched <@ v_locked;
+    perform 1 from public.people p where p.id = any (v_touched) order by p.id for update;
+    v_locked := v_locked || v_touched;
   end loop;
 
+  -- The families of the people the new person belongs with, as far as the caller is
+  -- in them too: nobody places a profile in a family they have no part in.
   select coalesce(array_agg(distinct m.family_id), '{}') into v_families
     from public.family_members m
-   where m.person_id = base_id or (kind = 'child' and m.person_id = other_parent_id);
+   where (m.person_id = base_id or (kind = 'child' and m.person_id = other_parent_id))
+     and m.family_id in (select private.my_families());
 
   v_new := private.new_person(given, surname, gender, deceased, birth_year, birth_month, birth_day, v_families);
 
@@ -938,10 +958,17 @@ begin
     if child_id is null or step_parent_id is null or child_id = step_parent_id
        or not coalesce(private.acts_for(child_id), false)
        or not coalesce(private.acts_for(step_parent_id), false)
-       -- Not twice, and not the wrong way round.
+       -- Not twice.
        or exists (select 1 from public.parent_links l
-                   where (l.child_id = add_step_parent.child_id and l.parent_id = add_step_parent.step_parent_id)
-                      or (l.child_id = add_step_parent.step_parent_id and l.parent_id = add_step_parent.child_id)) then
+                   where l.child_id = add_step_parent.child_id and l.parent_id = add_step_parent.step_parent_id)
+       -- And not in a circle: the step-parent may not be the child's own child, grandchild and so on.
+       or exists (
+         with recursive below (id) as (
+           select l.child_id from public.parent_links l where l.parent_id = add_step_parent.child_id
+           union
+           select l.child_id from public.parent_links l join below b on l.parent_id = b.id
+         )
+         select 1 from below b where b.id = add_step_parent.step_parent_id) then
       raise exception 'You are not allowed to do this.' using errcode = '42501';
     end if;
     if v_round = 1 then
@@ -1145,8 +1172,13 @@ alter default privileges in schema public revoke all on functions from anon, aut
 -- signed-in account can ask for a planned row count ("how many rows would match
 -- this phone number?"), which is answered from that summary without looking at
 -- the rules. Keeping no summary means such a question says nothing about rows the
--- asker may not read. Every lookup here is by id through an index, so nothing is lost.
-do $$
+-- asker may not read. Rows are looked up by id through an index, so nothing is lost.
+--
+-- A later migration that adds a table or a column to the public schema must end
+-- with "select private.keep_no_statistics();". The tests fail if one forgets.
+create function private.keep_no_statistics() returns void
+  language plpgsql security definer set search_path = ''
+as $$
 declare
   v_column record;
 begin
@@ -1155,9 +1187,15 @@ begin
       from pg_catalog.pg_class c
       join pg_catalog.pg_namespace n on n.oid = c.relnamespace
       join pg_catalog.pg_attribute a on a.attrelid = c.oid
-     where n.nspname = 'public' and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+     where n.nspname = 'public' and c.relkind in ('r', 'p')
+       and a.attnum > 0 and not a.attisdropped
+       and a.attstattarget is distinct from 0
+       and pg_catalog.pg_get_userbyid(c.relowner) = current_user
   loop
     execute format('alter table public.%I alter column %I set statistics 0', v_column.relname, v_column.attname);
   end loop;
 end;
 $$;
+revoke all on function private.keep_no_statistics() from public, anon, authenticated;
+
+select private.keep_no_statistics();

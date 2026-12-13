@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Lang, Person, TreeData } from './types';
-import type { Account, Backend } from './lib/backend';
+import { Refusal, type Account, type Backend } from './lib/backend';
 import { buildGraph, fullName } from './lib/graph';
 import { kinshipBetween, kinshipFrom } from './lib/kinship';
 import { computeLayout } from './lib/layout';
@@ -87,7 +87,7 @@ interface HomeProps {
   onSignOut(): void;
 }
 
-type Loaded = { step: 'loading' } | { step: 'nobody' } | { step: 'failed' } | { step: 'ready'; data: TreeData };
+type Loaded = { step: 'loading' } | { step: 'nobody' } | { step: 'failed'; offline: boolean } | { step: 'ready'; data: TreeData };
 
 /** Fetches what the server holds for the signed-in account, and shows the tree once it is here. */
 function Home(props: HomeProps) {
@@ -101,7 +101,7 @@ function Home(props: HomeProps) {
       setLoaded(data ? { step: 'ready', data } : { step: 'nobody' });
       return data;
     } catch (error) {
-      setLoaded((was) => (was.step === 'ready' ? was : { step: 'failed' }));
+      setLoaded((was) => (was.step === 'ready' ? was : { step: 'failed', offline: error instanceof Refusal && error.code === 'network' }));
       throw error;
     }
   }, [backend]);
@@ -116,7 +116,7 @@ function Home(props: HomeProps) {
   };
 
   if (loaded.step === 'loading') return <Waiting>Getting your family tree…</Waiting>;
-  if (loaded.step === 'failed') return <LoadFailed account={account} onRetry={retry} onSignOut={props.onSignOut} />;
+  if (loaded.step === 'failed') return <LoadFailed account={account} offline={loaded.offline} onRetry={retry} onSignOut={props.onSignOut} />;
   if (loaded.step === 'nobody') return <StartScreen store={backend} account={account} problem={props.problem} onStarted={retry} onRetry={retry} onSignOut={props.onSignOut} />;
   return <Tree {...props} data={loaded.data} onReload={load} />;
 }

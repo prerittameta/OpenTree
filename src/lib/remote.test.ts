@@ -14,7 +14,7 @@ import { buildGraph, fullName } from './graph';
 import { kinshipFrom, shortLabel } from './kinship';
 import { computeLayout } from './layout';
 import { canEdit, canSee } from './privacy';
-import { CANNOT_ADD, addRelative, dateParts, explain, loadTree, savePerson, startFamily } from './remote';
+import { CANNOT_ADD, addRelative, dateParts, explain, isPhoto, loadTree, savePerson, startFamily } from './remote';
 
 let db: Db;
 beforeAll(async () => {
@@ -150,6 +150,24 @@ describe('loading the tree from the database', () => {
       const savitri = db.person('savitri');
       expect(sharma.unions.find((u) => [u.a, u.b].includes(savitri))?.ended).toBe('death');
       expect(buildGraph(sharma).partners.get(savitri)).toEqual([db.person('ramprasad')]);
+    }),
+  );
+});
+
+describe('what a relative wrote is shown, never run or fetched', () => {
+  it(
+    'shows a photo only when it is a picture stored whole, not an address on another site',
+    scene(async () => {
+      const picture = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2w==';
+      const set = (who: string, photo: string) => db.admin('update person_identity set photo = $2 where person_id = $1', [db.person(who), photo]);
+      await set('mahesh', picture);
+      await set('kamla', 'https://elsewhere.example/who-is-looking.png');
+      await set('rajesh', 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=');
+      await set('pooja', 'javascript:alert(1)');
+      const tree = await treeOf('arjun');
+      expect(find(tree, 'mahesh')!.photo).toBe(picture);
+      for (const who of ['kamla', 'rajesh', 'pooja']) expect(find(tree, who)!.photo, who).toBeUndefined();
+      expect(isPhoto(picture)).toBe(true);
     }),
   );
 });

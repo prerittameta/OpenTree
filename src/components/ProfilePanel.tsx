@@ -187,7 +187,7 @@ export function ProfilePanel(props: Props) {
       try {
         const refused = await props.onSave(clean);
         setPartly(refused.length > 0);
-        if (refused.length) setError(['Not everything was saved.', ...refused]);
+        if (refused.length) setError(['Not saved:', ...refused]);
         else setMode('view');
       } catch {
         setError(['Could not reach the server, so nothing was saved. Check your connection and try again.']);

@@ -229,11 +229,11 @@ export function StartScreen({ store, account, problem, onStarted, onRetry, onSig
 }
 
 /** Signed in, but the tree could not be fetched. */
-export function LoadFailed({ account, onRetry, onSignOut }: { account: Account; onRetry(): void; onSignOut(): void }) {
+export function LoadFailed({ account, offline, onRetry, onSignOut }: { account: Account; offline: boolean; onRetry(): void; onSignOut(): void }) {
   return (
     <Gate>
       <h1>The tree could not be opened</h1>
-      <p>Open Tree could not reach the server. Check your connection and try again.</p>
+      <p>{offline ? 'Open Tree could not reach the server. Check your connection and try again.' : 'Something went wrong while fetching the tree. Try again in a little while.'}</p>
       <div className="gate-actions">
         <button type="button" className="button is-primary" onClick={onRetry}>
           Try again

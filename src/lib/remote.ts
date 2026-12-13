@@ -52,6 +52,14 @@ const TEXT_COLUMNS: [group: FieldGroup, field: keyof Person, column: string][] =
 const NEVER_NULL = new Set(['given', 'surname']);
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+
+/**
+ * A photo is a small picture stored whole, as the edit form makes it. Anything else
+ * a relative may have put in its place, such as the address of a picture on another
+ * site, is not shown: fetching it would tell that site who opened the tree, and when.
+ */
+const PHOTO = /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+export const isPhoto = (value: unknown): value is string => typeof value === 'string' && PHOTO.test(value);
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 
 export interface DateParts {
@@ -127,7 +135,7 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
       for (const [g, field, column] of TEXT_COLUMNS) {
         if (g !== group) continue;
         const value = text(row[column]);
-        if (value !== undefined) bag[field] = value;
+        if (value !== undefined && (field !== 'photo' || isPhoto(value))) bag[field] = value;
       }
     }
   }

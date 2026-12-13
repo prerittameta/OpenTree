@@ -36,8 +36,49 @@ function practice(): Plugin {
   };
 }
 
+/** The project the built app talks to. src/lib/supabase.ts reads the same variable, with the same default. */
+const SUPABASE_URL = 'https://msvyqbyhxywtepamntus.supabase.co';
+
+/**
+ * In the built app only: tells the browser what the page may load and run. Scripts
+ * and styles come from the app's own files, pictures are the app's own or stored
+ * whole in the tree, and the only server it talks to is the project. So even text
+ * that slipped past the app could not run as script or send the session elsewhere.
+ * The dev server is left alone: it needs inline scripts to reload the page as files change.
+ */
+function contentRules(): Plugin {
+  let project = SUPABASE_URL;
+  return {
+    name: 'open-tree-content-rules',
+    apply: 'build',
+    configResolved(config) {
+      project = new URL(config.env.VITE_SUPABASE_URL ?? SUPABASE_URL).origin;
+    },
+    async transformIndexHtml(html) {
+      // The one inline script, which sets the theme before the first paint, is allowed by its fingerprint.
+      const hashes: string[] = [];
+      for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script));
+        hashes.push(`'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`);
+      }
+      const rules = [
+        `default-src 'self'`,
+        `script-src 'self' ${hashes.join(' ')}`,
+        `style-src 'self'`,
+        `img-src 'self' data:`,
+        `font-src 'self'`,
+        `connect-src ${project}`,
+        `object-src 'none'`,
+        `base-uri 'self'`,
+        `form-action 'self'`,
+      ].join('; ');
+      return { html, tags: [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: rules }, injectTo: 'head-prepend' }] };
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), practice()],
+  plugins: [react(), practice(), contentRules()],
   base: './',
   // The theme tests read the stylesheets, which Vitest leaves empty unless asked.
   test: { environment: 'node', css: true },

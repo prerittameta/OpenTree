@@ -9,7 +9,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "seed": "node scripts/seed.mjs",
+    "attach": "node scripts/attach.mjs",
+    "two-accounts": "node scripts/two-accounts.mjs"
   },
   "dependencies": {
     "@fontsource/mukta": "^5.3.1",

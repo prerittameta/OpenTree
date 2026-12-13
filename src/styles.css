@@ -1363,6 +1363,11 @@ button {
   outline: none;
 }
 
+.dialog-head,
+.dialog-tabs {
+  flex: none;
+}
+
 .dialog-head {
   display: flex;
   align-items: center;
@@ -1378,8 +1383,8 @@ button {
 }
 
 .dialog-tabs {
+  flex-wrap: wrap;
   margin: 4px 22px 0;
-  overflow-x: auto;
 }
 
 .dialog-body {

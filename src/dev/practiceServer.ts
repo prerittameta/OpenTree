@@ -22,6 +22,19 @@ export interface PracticeRequest {
 
 export type PracticeReply = { ok: true; data: unknown } | { ok: false; code: string; message: string };
 
+/**
+ * In the practice database everyone in the test tree has an account, so nobody can be
+ * invited. VITE_PRACTICE_UNCLAIM=advik,anvi, set when the dev server starts, takes the
+ * accounts away from those people, so that Invite can be tried on them.
+ */
+async function openPractice(): Promise<Db> {
+  const db = await openDb();
+  for (const name of String(import.meta.env.VITE_PRACTICE_UNCLAIM ?? '').split(',').map((n) => n.trim()).filter(Boolean)) {
+    await db.admin('delete from person_claims where person_id = $1', [db.person(name)]);
+  }
+  return db;
+}
+
 let opening: Promise<Db> | undefined;
 const strangers = new Map<string, string>();
 
@@ -39,7 +52,7 @@ async function accountFor(db: Db, email: string): Promise<Account> {
 }
 
 export async function handle(request: PracticeRequest): Promise<PracticeReply> {
-  const db = await (opening ??= openDb());
+  const db = await (opening ??= openPractice());
   try {
     if (request.op === 'account') return { ok: true, data: await accountFor(db, String(request.email)) };
     if (!['rows', 'call', 'change'].includes(request.op)) throw new Error(`Unknown request: ${request.op}`);

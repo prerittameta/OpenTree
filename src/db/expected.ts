@@ -139,6 +139,8 @@ export function expectedFor(data: TestTree, viewerId: string | null): Readable {
     person_claims: viewerId ? [{ person_id: viewerId }] : [],
     // The stored places are never read directly: a gap between two would give away a hidden sibling.
     sibling_places: 'denied',
+    // Neither are the holds on profiles that may not be claimed yet.
+    claim_holds: 'denied',
     person_visibility: data.people
       .filter((p) => can(p, 'identity'))
       .flatMap((p) =>

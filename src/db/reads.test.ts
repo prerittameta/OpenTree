@@ -182,7 +182,23 @@ describe('gender and which sibling is the elder', () => {
       }
     }
     expect(pairs).toBeGreaterThan(1000);
+    // No two children of one parent in the test tree share a date, so every pair above has a definite answer.
+    for (const p of db.data.people) {
+      const dates = (g.children.get(p.id) ?? []).map((c) => g.byId.get(c)!.birthDate);
+      expect(new Set(dates).size, p.id).toBe(dates.length);
+    }
   }, 120_000);
+
+  it('gives two children with the same date of birth different places when a tree is loaded in bulk', async () => {
+    // Otherwise a shared place would tell anyone who knows one twin's date the other's, however private it is kept.
+    await db.sandbox(async () => {
+      await db.admin('update person_personal set birth_year = 1995 where person_id = $1', [db.person('aditi')]);
+      await db.admin('update person_birthday set birth_month = 9, birth_day = 12 where person_id = $1', [db.person('aditi')]);
+      await db.admin('select private.order_siblings_by_birth()');
+      const got = await db.as(db.user('mahesh'), (q) => q<{ birth_order: number }>('select birth_order from sibling_order() where parent_id = $1 order by 1', [db.person('suresh')]));
+      expect(got.map((r) => r.birth_order)).toEqual([1, 2]);
+    });
+  });
 
   it('tell a linked family that a locked child is the elder daughter, and nothing about her age', async () => {
     // Reyansh and Saanvi are small children of the Mishras. Mahesh, in the linked family, sees two locked cards.
@@ -226,7 +242,7 @@ describe('someone outside the family', () => {
     const got = await db.as(NO_CLAIM_USER, (q) => readEverything(db, q, tables));
     expect(got).toEqual(expectedFor(db.data, null));
     for (const table of open) expect(got[table], table).toEqual([]);
-    expect(tables.filter((t) => !open.includes(t))).toEqual(['sibling_places']);
+    expect(tables.filter((t) => !open.includes(t))).toEqual(['claim_holds', 'sibling_places']);
   });
 
   it('reads nothing of the Sharmas or the Mishras from an unrelated family', async () => {

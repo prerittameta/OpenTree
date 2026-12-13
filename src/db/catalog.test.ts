@@ -16,7 +16,7 @@ beforeAll(async () => {
 const CALLABLE = ['add_relative', 'add_step_parent', 'ended_unions', 'set_sibling_order', 'set_union', 'set_visibility', 'sibling_order', 'start_family'];
 
 /** Tables no browser may touch at all: they are read only through a function. */
-const CLOSED = ['sibling_places'];
+const CLOSED = ['claim_holds', 'sibling_places'];
 
 /** The helpers the table rules call on the viewer's behalf. Each answers only about the caller. */
 const RULE_HELPERS = ['can_write_identity', 'my_families', 'my_tree', 'visible_families', 'visible_people', 'visible_union_details', 'visible_unions', 'writable_people'];
@@ -38,7 +38,7 @@ describe('the access rules as the database records them', () => {
       `select c.relname, c.relkind, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')`,
     );
-    expect(rows.length).toBe(17);
+    expect(rows.length).toBe(18);
     expect(rows.filter((r) => r.relkind !== 'r' || !r.relrowsecurity)).toEqual([]);
     expect(Object.values(GROUP_TABLE).every((t) => rows.some((r) => r.relname === t))).toBe(true);
   });
@@ -73,6 +73,7 @@ describe('the access rules as the database records them', () => {
         `select * from public.ended_unions()`,
         `select public.set_sibling_order(parent_id => '${db.person('suresh')}', children => array['${db.person('arjun')}', '${db.person('aditi')}']::uuid[])`,
         `select * from public.sibling_places`,
+        `select * from public.claim_holds`,
         `select private.my_tree()`,
         `select private.visible_people('identity')`,
       ]) {
@@ -178,7 +179,7 @@ describe('the access rules as the database records them', () => {
       `select c.relname, (select count(*)::int from pg_policy pol where pol.polrelid = c.oid) as policies
          from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r'`,
     );
-    expect(rows.filter((r) => r.policies === 0).map((r) => r.relname)).toEqual(CLOSED);
+    expect(rows.filter((r) => r.policies === 0).map((r) => r.relname).sort()).toEqual(CLOSED);
     // Every rule is for signed-in accounts only; none names anon or everyone.
     const roles = await db.admin<{ polname: string; roles: string[] }>(
       `select pol.polname, array(select rolname::text from pg_roles where oid = any (pol.polroles)) as roles from pg_policy pol`,

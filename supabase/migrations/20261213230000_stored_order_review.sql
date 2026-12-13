@@ -23,6 +23,7 @@
 -- The list must name each of the children the caller can see, once. That is all of
 -- them, except a profile on hold that is waiting for the caller's own agreement
 -- (section 2), which the caller is not shown and which keeps the place it has.
+-- The children named share out the places they already hold between them.
 -- Setting an order tells the caller nothing: they supply it.
 create or replace function public.set_sibling_order(
   parent_id uuid,
@@ -34,6 +35,8 @@ declare
   v_me uuid := private.viewer();
   v_mine uuid[];
   v_list uuid[];
+  v_slots integer[];
+  v_last integer;
 begin
   -- The same refusal whether the person does not exist or is not the caller's parent or the caller.
   if v_me is null or parent_id is null
@@ -66,11 +69,23 @@ begin
     raise exception 'List each of this person''s children once, eldest first.' using errcode = '22023';
   end if;
 
+  -- The children named take, in the order given, the places they already hold between
+  -- them, and new places after everyone else where there are not enough. So a child
+  -- the caller is not shown stays where it is, and no two children share a place.
+  v_slots := array(
+    select distinct s.place from public.sibling_places s
+     where s.parent_id = set_sibling_order.parent_id and s.child_id = any (v_list)
+     order by 1);
+  select coalesce(max(s.place), 0) into v_last
+    from public.sibling_places s where s.parent_id = set_sibling_order.parent_id;
+
   begin
     delete from public.sibling_places s
      where s.parent_id = set_sibling_order.parent_id and s.child_id = any (v_list);
     insert into public.sibling_places (child_id, parent_id, place)
-    select t.c, set_sibling_order.parent_id, t.n::integer
+    select t.c, set_sibling_order.parent_id,
+           case when t.n <= cardinality(v_slots) then v_slots[t.n::integer]
+                else v_last + (t.n - cardinality(v_slots))::integer end
       from unnest(v_list) with ordinality as t(c, n);
   exception
     when foreign_key_violation or unique_violation or not_null_violation or check_violation then
@@ -169,6 +184,19 @@ begin
 end;
 $$;
 
+-- Acting for someone needs them to be in the caller's tree, so that a profile on
+-- hold cannot be acted for by the people it is waiting for.
+create or replace function private.acts_for(p_person uuid) returns boolean
+  language sql stable security definer set search_path = ''
+as $$
+  select s.me is not null and p_person is not null and (
+           s.me = p_person
+           or (p_person in (select private.my_tree())
+               and not exists (select 1 from public.person_claims c where c.person_id = p_person)
+               and private.can_edit(p_person)))
+    from (select private.viewer() as me) s;
+$$;
+
 -- Everyone in a person's tree, as in the first migration, less the profiles on hold
 -- that are waiting for that person's agreement.
 create or replace function private.tree_of(p_viewer uuid) returns table (person_id uuid, near integer)
@@ -234,9 +262,10 @@ $$;
 -- ---------------------------------------------------------------------------
 
 -- As in the first migration, with these changes:
---   * What the caller typed is checked first.
---   * A relative with an account whom the caller can see still means a refusal. One
---     the caller cannot see no longer does: the new profile is put on hold instead.
+--   * What the caller typed is checked in full before anyone else is looked at.
+--   * A relative with an account still means a refusal when the caller can see them
+--     and can see why they would gain a relative. Otherwise it no longer does: the
+--     new profile is put on hold for them instead.
 --   * Someone adding a relative of another person is refused whenever the new
 --     profile would end up in no family the caller belongs to, whether that other
 --     person is in a family the caller cannot see or in none at all.
@@ -261,6 +290,7 @@ declare
   v_families uuid[];
   v_parents uuid[];
   v_touched uuid[];
+  v_seen uuid[];
   v_locked uuid[] := '{}';
   v_wanted uuid[];
   v_holders uuid[];
@@ -287,13 +317,25 @@ begin
     if coalesce(btrim(given), '') = '' then
       raise exception 'Add a first name to continue.' using errcode = '22023';
     end if;
+    if char_length(given) > 200 or char_length(surname) > 200 then
+      raise exception 'That name is too long.' using errcode = '22023';
+    end if;
     if birth_year is null and (birth_month is not null or birth_day is not null) then
       raise exception 'A birthday needs its year here.' using errcode = '22023';
+    end if;
+    if birth_year not between 1 and 9999
+       or birth_month not between 1 and 12
+       or birth_day not between 1 and 31
+       or (birth_day is not null and birth_month is null) then
+      raise exception 'Write the date of birth as a year, or a year, month and day.' using errcode = '22023';
     end if;
 
     select coalesce(array_agg(l.parent_id), '{}') into v_parents
       from public.parent_links l where l.child_id = base_id and l.kind = 'birth';
+    -- v_touched: everyone who gains a close relative. v_seen: those of them for whom
+    -- the caller can see why, because every person on the way is in the caller's tree.
     v_touched := array[base_id];
+    v_seen := array[base_id];
 
     if kind = 'child' then
       if other_parent_id is not null then
@@ -317,11 +359,16 @@ begin
           raise exception 'The other parent must be a partner of this person.' using errcode = '22023';
         end if;
         v_touched := v_touched || other_parent_id;
+        v_seen := v_seen || other_parent_id;
       end if;
       -- The children the parents already have gain a brother or sister.
       v_touched := v_touched || array(
         select l.child_id from public.parent_links l
          where l.kind = 'birth' and l.parent_id in (base_id, other_parent_id));
+      v_seen := v_seen || array(
+        select l.child_id from public.parent_links l
+         where l.kind = 'birth' and l.parent_id in (base_id, other_parent_id)
+           and l.child_id in (select private.my_tree()));
     elsif kind = 'sibling' then
       -- A parent outside the caller's tree is not given away: it is as if there were none.
       if not exists (select 1 from unnest(v_parents) as t(id) where t.id in (select private.my_tree())) then
@@ -330,23 +377,31 @@ begin
       v_touched := v_touched || v_parents || array(
         select l.child_id from public.parent_links l
          where l.kind = 'birth' and l.parent_id = any (v_parents));
+      -- A child of a parent the caller cannot see is not counted as seen, even when the
+      -- caller can see the child: refusing because of them would give that parent away.
+      v_seen := v_seen
+        || array(select t.id from unnest(v_parents) as t(id) where t.id in (select private.my_tree()))
+        || array(
+             select l.child_id from public.parent_links l
+              where l.kind = 'birth' and l.parent_id = any (v_parents)
+                and l.parent_id in (select private.my_tree())
+                and l.child_id in (select private.my_tree()));
     elsif kind = 'parent' then
       v_touched := v_touched || v_parents;
+      v_seen := v_seen || array(select t.id from unnest(v_parents) as t(id) where t.id in (select private.my_tree()));
     end if;
 
-    -- Everyone else who gains a close relative, and whom the caller can see, must be
+    -- Everyone else who gains a close relative for a reason the caller can see must be
     -- without an account.
     if exists (select 1 from public.person_claims c
-                where c.person_id = any (v_touched) and c.user_id is distinct from auth.uid()
-                  and c.person_id in (select private.my_tree())) then
+                where c.person_id = any (v_seen) and c.user_id is distinct from auth.uid()) then
       raise exception 'You are not allowed to do this.' using errcode = '42501';
     end if;
-    -- Someone with an account whom the caller cannot see must not be given away by a
-    -- refusal. The new profile is put on hold for them instead, further down.
+    -- Anyone else with an account must not be given away by a refusal. The new
+    -- profile is put on hold for them instead, further down.
     v_holders := array(
       select c.person_id from public.person_claims c
-       where c.person_id = any (v_touched) and c.user_id is distinct from auth.uid()
-         and c.person_id not in (select private.my_tree()));
+       where c.person_id = any (v_touched) and c.user_id is distinct from auth.uid());
     if kind = 'parent' and cardinality(v_parents) >= 2 then
       raise exception 'A person can have at most two parents by birth.' using errcode = '22023';
     end if;

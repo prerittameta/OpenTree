@@ -764,6 +764,14 @@ describe('which sibling is the elder', () => {
         expect([withHeld.code, withHeld.message]).toEqual([withNobody.code, withNobody.message]);
       });
       expect((await db.admin('select place from sibling_places where child_id = $1', [held.id]))[0].place).toBe(9);
+      // With the held child in between, her change keeps every place different.
+      await db.admin('update sibling_places set place = 2 where child_id = $1', [held.id]);
+      await db.admin('update sibling_places set place = 3 where child_id = $1 and parent_id = $2', [db.person('arjun'), db.person('suresh')]);
+      await db.admin('update sibling_places set place = 1 where child_id = $1 and parent_id = $2', [db.person('aditi'), db.person('suresh')]);
+      await db.as(db.user('aditi'), (q) => setOrder(q, 'suresh', ['arjun', 'aditi']));
+      const places = await db.admin<{ place: number }>('select place from sibling_places where parent_id = $1 order by place', [db.person('suresh')]);
+      expect(places.map((r) => r.place)).toEqual([1, 2, 3]);
+      expect((await db.admin('select place from sibling_places where child_id = $1', [held.id]))[0].place).toBe(2);
       // Her brother is not waited for: he sees all three and must name all three.
       await db.as(db.user('arjun'), async (q) => {
         expect((await q('select 1 from people where id = $1', [held.id])).length).toBe(1);
@@ -819,6 +827,72 @@ describe('a relative the caller cannot see', () => {
           expect(String(b[0].result)).toMatch(/^[0-9a-f-]{36}$/);
         }
       });
+    });
+  });
+
+  it('is not given away through a sibling the caller can see either', async () => {
+    await db.sandbox(async () => {
+      // Two profiles with no account in the Sharma family, each with one parent Arjun can see and one he cannot.
+      // The hidden parent of the first is also the parent of Megha, who has an account and whom Arjun can see.
+      const make = async () => (await db.admin<{ id: string }>('insert into people default values returning id'))[0].id;
+      const [first, second, seenParent1, seenParent2, hiddenParent1, hiddenParent2] = [await make(), await make(), await make(), await make(), await make(), await make()];
+      for (const id of [first, second, seenParent1, seenParent2]) await db.admin('insert into family_members (family_id, person_id) values ($1, $2)', [db.family('sharma'), id]);
+      for (const [child, parent] of [[first, seenParent1], [first, hiddenParent1], [second, seenParent2], [second, hiddenParent2], [db.person('megha'), hiddenParent1]]) {
+        await db.admin('insert into parent_links (child_id, parent_id) values ($1, $2)', [child, parent]);
+      }
+      await db.as(db.user('arjun'), async (q) => {
+        expect((await q('select 1 from parent_links where child_id = any ($1::uuid[])', [[first, second, db.person('megha')]])).length).toBe(2);
+        // A request that cannot succeed is answered the same for both, and so is one that can.
+        for (const args of [{ given: 'N', birth_year: 0 }, { given: 'N', birth_year: 2000, birth_month: 13 }, { given: 'N', surname: 'a'.repeat(201) }, { given: '' }]) {
+          const a = await refusedCall(q, 'add_relative', { base_id: first, kind: 'sibling', ...args });
+          const b = await refusedCall(q, 'add_relative', { base_id: second, kind: 'sibling', ...args });
+          expect([a.code, a.message], JSON.stringify(args).slice(0, 60)).toEqual([b.code, b.message]);
+          expect(a.code).toBe(BAD_REQUEST);
+        }
+        expect(String((await call(q, 'add_relative', { base_id: second, kind: 'sibling', given: 'N' }))[0].result)).toMatch(/^[0-9a-f-]{36}$/);
+        const added = String((await call(q, 'add_relative', { base_id: first, kind: 'sibling', given: 'N' }))[0].result);
+        expect(added).toMatch(/^[0-9a-f-]{36}$/);
+        // Megha was not asked, so the new profile is on hold for her and she is not shown it.
+        expect(await db.as(db.user('megha'), (q2) => q2('select 1 from people where id = $1', [added]))).toEqual([]);
+        expect((await q('select 1 from people where id = $1', [added])).length).toBe(1);
+      });
+    });
+  });
+
+  it('cannot be acted for by the people it is waiting for', async () => {
+    await db.sandbox(async () => {
+      // A small child of Suresh with no account, on hold for Suresh himself.
+      const [held] = await db.admin<{ id: string }>('insert into people default values returning id');
+      await db.admin('insert into parent_links (child_id, parent_id) values ($1, $2)', [held.id, db.person('suresh')]);
+      await db.admin('update person_personal set birth_year = 2025 where person_id = $1', [held.id]);
+      await db.admin('insert into family_members (family_id, person_id) values ($1, $2)', [db.family('sharma'), held.id]);
+      await db.admin('insert into claim_holds (person_id, waits_for) values ($1, $2)', [held.id, [db.person('suresh')]]);
+      await db.as(db.user('suresh'), async (q) => {
+        for (const kind of ['parent', 'partner', 'child', 'sibling']) {
+          const a = await refusedCall(q, 'add_relative', { base_id: held.id, kind, given: 'X' });
+          const b = await refusedCall(q, 'add_relative', { base_id: NOBODY, kind, given: 'X' });
+          expect([a.code, a.message], kind).toEqual([b.code, b.message]);
+        }
+        expect(await q('update person_about set city = $2 where person_id = $1 returning 1', [held.id, 'X'])).toEqual([]);
+      });
+    });
+  });
+
+  it('checks everything the caller typed before looking at anyone else', async () => {
+    await db.as(db.user('megha'), async (q) => {
+      const me = db.person('megha');
+      for (const args of [
+        { birth_year: 0 }, { birth_year: 99999 }, { birth_year: 2000, birth_month: 13 }, { birth_year: 2000, birth_month: 2, birth_day: 32 },
+        { birth_year: 2000, birth_day: 5 }, { birth_month: 5 }, { surname: 'a'.repeat(201) }, { given: 'a'.repeat(201) },
+      ]) {
+        for (const kind of ['parent', 'child', 'partner']) {
+          const error = await refusedCall(q, 'add_relative', { base_id: me, kind, given: 'X', ...args });
+          expect(error.code, `${kind} ${JSON.stringify(args).slice(0, 40)}`).toBe(BAD_REQUEST);
+        }
+      }
+      // Her husband has an account, so naming him as the other parent is refused, but only once the rest is in order.
+      expect((await refusedCall(q, 'add_relative', { base_id: me, kind: 'child', given: 'X', other_parent_id: db.person('karan'), birth_year: 0 })).code).toBe(BAD_REQUEST);
+      expect((await refusedCall(q, 'add_relative', { base_id: me, kind: 'child', given: 'X', other_parent_id: db.person('karan') })).code).toBe(DENIED);
     });
   });
 

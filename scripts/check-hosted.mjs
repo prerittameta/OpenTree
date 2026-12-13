@@ -12,8 +12,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const url = process.env.SUPABASE_URL ?? 'https://ukxqwnywtaluwsjpzeyw.supabase.co';
-const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? 'sb_publishable_Z4RBuLBNf-98iWydLcAVPQ_0JjCDYZX';
+const url = process.env.SUPABASE_URL ?? 'https://msvyqbyhxywtepamntus.supabase.co';
+const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? 'sb_publishable_YocuG2GcGrsJJUVpJ9LEnA_Xy3fhNP6';
 
 const dir = fileURLToPath(new URL('../supabase/migrations/', import.meta.url));
 const sql = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort().map((f) => readFileSync(dir + f, 'utf8')).join('\n');

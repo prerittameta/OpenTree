@@ -2,7 +2,7 @@
 
 Phase 1 moves the family tree from one browser to a server. This page explains, in plain words, what the server stores and how it makes sure a relative reads only what they are allowed to.
 
-The server is [Supabase](https://supabase.com), which is a Postgres database with sign-in in front of it. Everything described here is in one file, `supabase/migrations/20261213000000_family_tree.sql`. Nothing in the app uses it yet: sign-in screens, loading the tree from the server and invitations come in later slices.
+The server is [Supabase](https://supabase.com), which is a Postgres database with sign-in in front of it. Everything described here is in the files under `supabase/migrations/`: the first holds the tables and rules, the second two decisions made afterwards. Nothing in the app uses it yet: sign-in screens, loading the tree from the server and invitations come in later slices.
 
 ## The idea in one paragraph
 
@@ -29,7 +29,7 @@ How near you stand to another person decides what you see of them, exactly as in
 | Table | What it holds |
 | --- | --- |
 | `families` | A family space: its name and colour |
-| `people` | One row per person, holding only an id. Every detail is elsewhere, which is what lets a card be shown locked |
+| `people` | One row per person, holding an id and a gender. Every other detail is elsewhere, which is what lets a card be shown locked |
 | `family_members` | Which families a person belongs to |
 | `family_admins` | The members who look after a family |
 | `family_links` | Pairs of families that have agreed to link |
@@ -42,7 +42,7 @@ How near you stand to another person decides what you see of them, exactly as in
 
 | Table | App name | Holds | Shared with, unless the person chooses otherwise |
 | --- | --- | --- | --- |
-| `person_identity` | Name and photo | Names, gender, photo, whether they have passed away and when | Linked families; the family only, for a child under 18 |
+| `person_identity` | Name and photo | Names, photo, whether they have passed away and when | Linked families; the family only, for a child under 18 |
 | `person_about` | About | Work, city, a few lines | Family |
 | `person_heritage` | Roots | Gotra, kuldevta or kuldevi, native village, rashi, nakshatra | Family |
 | `person_birthday` | Birthday | Day and month of birth | Family |
@@ -67,7 +67,8 @@ Three more things follow the app:
 
 - **Name and photo are never narrower than the family.** A family always knows who its own members are.
 - **A locked card stays locked.** When you may not see someone's name, you get none of their other groups either, even one they set wider. This is what the app's screens do, and it is slightly stricter than `canSee` in `privacy.ts` read on its own.
-- **A locked card gives away only its place.** For someone in your tree whose name you may not see, you receive: that they exist, which of the families you can see they belong to, and the lines to their parents by birth, children and partner. Not their name, photo, gender, age, whether they have passed away, or anything else.
+- **A locked card gives away only what is needed to place and name it.** For someone in your tree whose name you may not see, you receive: that they exist, their gender, which of the families you can see they belong to, the lines to their parents by birth, children and partner, and which of two siblings is the elder. That is what lets the app say "niece" or "elder uncle" on a locked card. Not their name, photo, age, year of birth, whether they have passed away, or anything else.
+- **Which sibling is the elder is an order, not a date.** For each parent, the children you can see are numbered eldest first. Children you cannot see are left out before numbering, so a gap cannot give one away.
 
 The rules are worked out once per request, starting from you: first everyone in your tree and how near each stands, then who shows each group. Each table then only checks whether a row's person is on that list.
 
@@ -94,10 +95,13 @@ Who sees what:
 | Fact | Who may read it |
 | --- | --- |
 | That two people are a couple now, or were until one of them died | Anyone who has both in their tree, as the app draws the line between them |
-| The details of a couple: married or not, the order, the dates, whether and how it ended | The two partners, and anyone who may see the *Age and blood group* of **both** partners. By default that is their close family, and the whole family once both have passed away |
-| That a couple who divorced or separated ever were one | Only those who may read its details |
+| That a marriage ended in a death | Whoever can see that the husband or wife has passed away |
+| That a couple divorced or separated: that they were one, and that it ended | The two partners, the people both chose (next row), and anyone in a family space that both partners belong to |
+| How it ended, divorce or separation, and the other details of a couple: married or not, the order, the dates | The two partners, and anyone who may see the *Age and blood group* of **both** partners. By default that is their close family, and the whole family once both have passed away |
 | A parent link by birth | Anyone who has both people in their tree |
 | A step-parent link | Anyone who may see the names of both people |
+
+A couple is only ever shown to someone who has both partners in their tree. Two people who parted and share no family space are no longer in each other's tree, so neither is shown the other, nor the couple.
 
 Who counts as close family:
 
@@ -116,7 +120,7 @@ Details are changed in place, a group at a time:
 - Nobody changes a group they cannot see.
 - The day and month of birth can be changed only by someone who can also see the year. Together they decide who counts as under 18, and so who sees a child's name.
 
-Everything else goes through five functions, each of which checks the caller first:
+Everything else that changes the tree goes through five functions, each of which checks the caller first:
 
 | Function | What it does | Who may |
 | --- | --- | --- |
@@ -125,6 +129,15 @@ Everything else goes through five functions, each of which checks the caller fir
 | `add_step_parent` | Records that someone already in the tree is a child's step-parent | Whoever may act for both the child and the step-parent |
 | `set_union` | Changes a couple's details, including recording that it ended | Whoever can read the details and may act for both partners |
 | `set_visibility` | Chooses who can see one group | The person themselves. For a profile with no account, whoever may edit it, for groups they can see |
+
+Gender is changed on the card itself, by whoever may change the name.
+
+Two more functions only read. They answer like tables, and exist because what they return depends on who is asking:
+
+| Function | What it returns |
+| --- | --- |
+| `sibling_order` | For each parent in your tree, the place of each child you can see among that parent's children, eldest first |
+| `ended_unions` | The couples you may know to have ended, and whether a death ended them |
 
 **Acting for** someone means being that person, or, where their profile has no account of its own, being allowed to edit it.
 
@@ -162,7 +175,7 @@ The project owner can still do all of these with the secret key, which never goe
 
 `npm test` runs the same migration file in a Postgres that runs inside the test process ([PGlite](https://pglite.dev), a development dependency). It needs no network, no Docker and no secret. The tests set that database up the way Supabase does, sign in as each person in turn the way Supabase presents a signed-in request, and compare:
 
-- **Reading** (`src/db/reads.test.ts`, `src/db/levels.test.ts`). For every person in the test tree as the viewer, every row of every table is compared with what `src/lib/privacy.ts` says that viewer may see. This is done with the levels as stored, with every group of every person set to each of the four levels in turn, and with two random mixes. The test tree is the sample family of 58 plus 21 more people: unrelated families, a family linked to only one side, and a household with a divorce, a second marriage, a death, unmarried partners, a separated couple, a child with one known parent and two step-parents.
+- **Reading** (`src/db/reads.test.ts`, `src/db/levels.test.ts`). For every person in the test tree as the viewer, every row of every table, and of the two functions that answer like tables, is compared with what `src/lib/privacy.ts` says that viewer may see. The order of siblings is also checked against the app's own "who is older" for every pair, so the app would name every relation as it does today. This is done with the levels as stored, with every group of every person set to each of the four levels in turn, and with two random mixes. The test tree is the sample family of 58 plus 21 more people: unrelated families, a family linked to only one side, and a household with a divorce, a second marriage, a death, unmarried partners, a separated couple, a child with one known parent and two step-parents.
 - **Writing** (`src/db/writes.test.ts`). The profiles each viewer can change are compared with the app's rule. Then every attack in the list above is tried and must be refused, and a battery of allowed and refused changes is run to check that no change ever shows the person making it a row they could not read before.
 - **The rules themselves** (`src/db/catalog.test.ts`). Read from the database's own records: every table is closed by default, a browser that is not signed in has no rights at all, and a signed-in one has exactly the rights listed here. A new table or function without rules fails these tests.
 
@@ -184,9 +197,11 @@ npx --yes supabase@3.6.0 db push --remote="$SUPABASE_DB_URL" --yes
 
 `SUPABASE_DB_URL` is the "Session pooler" address from the project's Connect dialog, with the password filled in.
 
-The migration was applied to the hosted project "OpenTree" on 13 December 2026. Afterwards `node scripts/check-hosted.mjs` passed: all 16 tables are there, and every read, write and function call from a browser that is not signed in was refused.
+The hosted project is "OpenTree" in Mumbai (`ap-south-1`), at `https://msvyqbyhxywtepamntus.supabase.co`. Its publishable key, which is meant to be public, is in `scripts/check-hosted.mjs`. Mumbai is the nearest region for relatives in India: a first request from Delhi takes about 0.1 seconds.
 
-The project runs in Sydney (`ap-southeast-2`). For relatives in India that is slower than it needs to be: a first request from Delhi took about 0.3 seconds. Mumbai (`ap-south-1`) is the nearest region. A Supabase project cannot change region; moving means making a new project there and applying the migration again, which is cheap while the database is empty.
+Neither migration has been applied to it yet. Until they are, `node scripts/check-hosted.mjs` reports that the tables are not on the project.
+
+An earlier project in Sydney (`ap-southeast-2`) received the first migration on 13 December 2026 and passed the same check: all 16 tables were there, and every read, write and function call from a browser that is not signed in was refused. It was about three times slower from Delhi and has been replaced; nothing in this repository points at it any more.
 
 ## What the app cannot show yet
 
@@ -198,23 +213,23 @@ The prototype's screens and its tree format (`src/types.ts`) know one kind of co
 - a step-parent recorded on their own. The app names a step-parent only when they are married to a parent;
 - that two parents have parted. The prototype draws a couple line between any two people who share a child;
 - a couple or a parent the viewer may not see. The prototype expects the whole tree, and the server sends only the visible part;
-- gender and age order on a locked card, which the relation names and the layout use today;
+- gender and age order from where the server now keeps them: gender on the card, and the order of siblings as a number rather than a date of birth;
 - the date of birth as two separately shared parts. The edit form has one field for it.
 
 A child with one known parent already works in the prototype.
 
 ## Decisions made
 
-The project owner decided these on 13 December 2026. **The migration that is applied does not do them yet**; it still makes the stricter choice described above. A follow-up migration will bring the database in line.
+The project owner decided these on 13 December 2026. The second migration, `20261213210000_gender_order_and_ended_marriages.sql`, puts them into the rules.
 
-1. **Gender and the order of brothers and sisters are visible to anyone who can see the card at all**, locked or not, so that relation names (niece, nephew, ताऊ, चाचा) stay correct. This is the order among siblings, elder or younger, not the year of birth, which stays with *Age and blood group*. Today the database hides gender with the name and hands out no order.
-2. **The same family can see that a marriage ended. How it ended, by divorce or separation, stays visible only to the two partners and the people both chose**, that is, those both let see their *Age and blood group*. Today the database hides a divorced or separated couple entirely from everyone else.
+1. **Gender and the order of brothers and sisters are visible to anyone who can see the card at all**, locked or not, so that relation names (niece, nephew, ताऊ, चाचा) stay correct. The order is elder or younger among siblings, not the year of birth, which stays with *Age and blood group*.
+2. **Someone who shares a family space with both partners can see that a marriage ended, but not how.** How it ended, by divorce or separation, stays visible only to the two partners and the people both chose, that is, those both let see their *Age and blood group*.
 
-To settle before the follow-up migration is written:
+Confirmed with them:
 
-- For decision 2, "the same family" will be read as someone who shares a family space with **both** partners, unless told otherwise. A former partner who was never in the family space is not in the family's tree at all, so nothing about that couple shows either way.
-- A marriage that ended because a partner died is not treated as private: whoever can see that the person has passed away can see it.
-- Decision 2 does not change who is close family: a divorced or separated couple still stop being close family to each other.
+- "Shares a family space with both partners" means one family space that the viewer and both partners all belong to.
+- A marriage that ended because a partner died is not private: whoever can see that the person has passed away can see it.
+- A divorced or separated couple still stop being close family to each other.
 
 ## Decisions still open
 
@@ -226,7 +241,8 @@ Where the project had no rule, the stricter choice was made. Each of these is a 
 2. *Decided, see above.* Order of brothers and sisters.
 3. **A locked card with a wider group.** If someone's name is for the family only but another group is set to linked families, `privacy.ts` alone says a linked family may see that group, while the app's screen shows a locked card. The database follows the screen and shows nothing. Is that right?
 4. **Who sees a couple's other details** (married or not, which marriage came first, the dates). For now: the two partners, and anyone both partners let see their *Age and blood group*. That a marriage ended, and how, is decided above. Should the family also see whether a couple is married and which marriage came first?
-5. **A divorce or separation ends the two being close family**, so a former husband no longer sees a former wife's phone number. Is that what you want, also when they have children together?
+5. **A divorce or separation ends the two being close family**, so a former husband no longer sees a former wife's phone number. Confirmed.
+5a. **Two former partners who share no family space no longer see each other at all**, and so neither sees the record of their own ended couple. Should each still be able to read their own?
 6. **Step-parents are not close family.** A step-parent and a step-child see of each other what the family sees. Should they count as close?
 7. **The day someone turns 18** is taken from the server's clock, which runs on UTC, not the viewer's device.
 

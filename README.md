@@ -18,7 +18,7 @@ npm run dev
 Open the address it prints. To try it on a phone on the same Wi-Fi, run `npm run dev -- --host` and open the network address.
 
 ```bash
-npm test         # kinship, layout, privacy, editing and theme rules, and the database's access rules
+npm test         # kinship, layout, privacy, editing, theme and reminder rules, and the database's access rules
 npm run build    # type-check and build into dist/
 ```
 
@@ -46,6 +46,7 @@ React, TypeScript and Vite. The only other things shipped to the browser are two
 | `src/lib/privacy.ts` | Who may see and edit what |
 | `src/lib/store.ts` | Saving, loading and editing the tree |
 | `src/lib/theme.ts` | Which theme is on, and the colour each family gets |
+| `src/lib/reminders.ts` | Birthdays, wedding anniversaries and death anniversaries inside a window of days. [What is reminded](docs/reminders.md) |
 | `src/tokens.css` | Every colour, with its light and its dark value |
 | `src/styles.css` | Layout and type. It names colours from `tokens.css` and holds none of its own |
 | `src/data/sample.ts` | The sample family |
@@ -66,7 +67,7 @@ Relation names live in `src/data/kinshipTerms.ts` as a table keyed by the chain 
 ## Where this is going
 
 1. **One family.** Accounts, a server, and profiles that a relative claims by invitation. The database and its access rules are in place; sign-in, loading the tree from the server and invitations are next.
-2. **Connect.** Linking families with the agreement of both sides, guest lists for invitations, reminders.
+2. **Connect.** Linking families with the agreement of both sides, guest lists for invitations, reminders. The dates to remind are worked out in [Reminders](docs/reminders.md); nothing sends them yet.
 3. **Memories.** Stories, voice recordings, GEDCOM import and export.
 4. **Open up.** An encrypted vault for documents, more families, a guide to hosting your own copy.
 

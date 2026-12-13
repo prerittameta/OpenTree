@@ -203,9 +203,7 @@ npx --yes supabase@3.6.0 db push --remote="$SUPABASE_DB_URL" --yes
 
 The hosted project is "OpenTree" in Mumbai (`ap-south-1`), at `https://msvyqbyhxywtepamntus.supabase.co`. Its publishable key, which is meant to be public, is in `scripts/check-hosted.mjs`. Mumbai is the nearest region for relatives in India: a first request from Delhi takes about 0.1 seconds.
 
-The first two migrations were applied to it on 13 December 2026. Afterwards `node scripts/check-hosted.mjs` passed: all 16 tables were there, and every read, every write and all seven function calls from a browser that is not signed in were refused. What a signed-in relative can read has only been checked in the tests so far, since the app has no sign-in yet.
-
-The third migration, `20261213220000_sibling_order_is_stored.sql`, has not been applied yet. Until it is, the check reports one table missing.
+All three migrations were applied to it on 13 December 2026. Afterwards `node scripts/check-hosted.mjs` passed: all 17 tables are there, and every read, every write and all eight function calls from a browser that is not signed in were refused. What a signed-in relative can read has only been checked in the tests so far, since the app has no sign-in yet.
 
 An earlier project in Sydney (`ap-southeast-2`) received the first migration on 13 December 2026 and passed the same check: all 16 tables were there, and every read, write and function call from a browser that is not signed in was refused. It was about three times slower from Delhi and has been replaced; nothing in this repository points at it any more.
 

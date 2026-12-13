@@ -132,12 +132,14 @@ Everything else goes through five functions, each of which checks the caller fir
 
 | Adding a | Needs the caller to act for |
 | --- | --- |
-| Child | The parent, and the other parent if one is named. The other parent must already be the first one's partner, or share a child with them |
-| Sibling | The person and each of their parents by birth |
+| Child | The parent, the other parent if one is named, and the children either of them already has, who gain a brother or sister. The other parent must already be the first one's partner, or share a child with them |
+| Sibling | The person, each of their parents by birth, and those parents' other children |
 | Parent | The person, and the parent they already have |
 | Partner | The person |
 
-In practice: an admin can build out the part of the tree where nobody has an account yet, and a person with an account adds their own child or partner themselves. What cannot be done yet is to name a second parent who has their own account, or to add a brother or sister of someone whose parents have accounts. Those need a way to ask the other person, which comes with invitations.
+In practice: an admin can build out the part of the tree where nobody has an account yet, and a person with an account adds their own partner, or their first child, themselves. What cannot be done yet is anything that gives a new close relative to someone else who has an account: naming a second parent who has their own account, adding a second child once the first has an account, or adding a brother or sister of someone whose parents have accounts. Those need a way to ask the other person, which comes with invitations.
+
+The new person joins those of the same families that the caller belongs to. Nobody places a profile in a family they have no part in.
 
 ## What is refused, whoever asks
 
@@ -166,7 +168,7 @@ The project owner can still do all of these with the secret key, which never goe
 
 The tests also loosen a rule on purpose and check that the comparison notices.
 
-An independent review tried to break the rules from the SQL alone. What it found is fixed and each fix has a test: made-up relatives of people with accounts, a child's age inferred or changed through the birthday, and row-count estimates that gave away values in rows the asker could not read. The last is why the tables keep no statistics about their contents.
+An independent review tried to break the rules from the SQL alone, in three rounds. What it found is fixed and each fix has a test: made-up relatives of people with accounts, a child's age inferred or changed through the birthday, a new profile placed in a family the caller has no part in, and row-count estimates that gave away values in rows the asker could not read. The last is why the tables keep no statistics about their contents, and why a later migration that adds a table or column must end with `select private.keep_no_statistics();`.
 
 The same tests pass on Postgres 16, 17 and 19.
 
@@ -215,12 +217,12 @@ Where the project had no rule, the stricter choice was made. Each of these is a 
 
 8. **Who may record a marriage.** Only together with a new person, and only by the person marrying, or by someone acting for a profile with no account. Two people already in the tree cannot be joined from the app, and two people who both have accounts cannot change or end their marriage from the app, until there is a way for both to agree. Should one partner alone be enough to record that a marriage ended?
 9. **A recorded divorce or separation cannot be undone** from the app, because undoing it would make the two close family again. Only the project owner can correct a mistake.
-10. **Nobody is given a relative behind their back** (see above). The cost: a child's second parent, or a sibling, cannot be added when the people who gain the relative have accounts. Is waiting for invitations acceptable, or should, say, a husband be able to name his wife as the other parent on his own?
+10. **Nobody is given a relative behind their back** (see above), and that includes brothers and sisters. The cost is real: a child's second parent cannot be named if that parent has an account; a parent cannot add a second child once the first has an account; and someone who is not an admin cannot name their own husband or wife as the other parent even if that profile has no account. Is waiting for invitations acceptable, or should, say, a parent be able to add their own children without asking the children they already have?
 11. **Who may record that someone has passed away.** Only someone who can already see their age and blood group, because it opens those to the family.
 12. **Who may change a birthday.** Only someone who can also see the year of birth.
 13. **Levels of someone else's profile.** Never, once that profile has an account. Before that, whoever may edit it, and only so that they can still see the group afterwards.
 14. **A person someone just added.** The prototype opens the edit form straight away. On the server, the one who added a relative can go on editing them only if they are an admin, or the relative is their child under 18. The name, gender, date of birth and whether the person has passed away can be given when adding.
-15. **A child added with a partner from another family** joins both families, as in the prototype, without the other family's admins being asked. The caller must be able to act for that partner.
+15. **A new relative joins only the families the person adding them belongs to.** The prototype copies every family of the person they are added to. So a child added by a father who is only in his own family does not join the mother's family as well; the mother, or an admin of both, would have to add the child.
 16. **Adding a second parent does not record a marriage** between the two parents. The prototype does.
 17. **Starting a family is open** to any signed-in account, once, as "Start my own tree" is in the prototype. Should it be by invitation only?
 18. **Nothing can be removed** from the app yet, and a parent or partner link cannot be corrected once made.
@@ -229,5 +231,5 @@ Where the project had no rule, the stricter choice was made. Each of these is a 
 **For later slices**
 
 20. **Invitations.** Whoever claims a profile becomes close family to that profile's parents, children, partner and siblings. The rules above stop made-up relatives of people who have accounts, but an admin can still add relatives around profiles that have none. Claiming a profile should need a rule of its own, such as the agreement of the close relatives who do have accounts.
-21. **An admin can tell which members have accounts**, because some changes are allowed only for profiles without one.
+21. **An admin can tell which members have accounts**, because some changes are allowed only for profiles without one. An admin who may edit a profile with no account can also tell, from a refusal, that it has a parent or a sibling they cannot see.
 22. **Rough totals.** A signed-in account can learn roughly how many rows a table holds in all, though nothing about what is in them.

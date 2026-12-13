@@ -7,9 +7,13 @@ import '@fontsource/tiro-devanagari-hindi/400.css';
 import './tokens.css';
 import './styles.css';
 import App from './App';
+import { connect } from './lib/connect';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+const root = createRoot(document.getElementById('root')!);
+void connect().then((backend) =>
+  root.render(
+    <StrictMode>
+      <App backend={backend} />
+    </StrictMode>,
+  ),
 );

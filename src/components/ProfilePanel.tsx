@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import type { FieldGroup, Gender, Lang, Person, TreeData, Visibility } from '../types';
-import { ageOf, dateValue, dayMonthOf, fullName, isDeceased, siblingsOf, yearOf, type Graph } from '../lib/graph';
+import { ageOf, birthdayOf, dayMonthOf, fullName, isDeceased, siblingsOf, yearOf, type Graph } from '../lib/graph';
 import { shortLabel, type Kinship } from '../lib/kinship';
 import { GROUP_LABEL, LEVEL_LABEL, LEVELS, canEdit, canSee, levelFor } from '../lib/privacy';
+import { dateParts } from '../lib/remote';
 import type { NewRelative, RelativeKind } from '../lib/store';
 import { ringColors } from '../lib/theme';
 import { Avatar } from './Avatar';
@@ -19,9 +20,10 @@ interface Props {
   startEditing: boolean;
   onClose(): void;
   onSelect(id: string): void;
-  onSave(person: Person): void;
-  onAdd(kind: RelativeKind, draft: NewRelative): void;
-  onRemove(): void;
+  /** Saves the edited profile. Resolves to one line for each part the server refused; none means all was saved. */
+  onSave(person: Person): Promise<string[]>;
+  /** Adds a relative. Resolves to what went wrong in plain words, or null when the relative was added. */
+  onAdd(kind: RelativeKind, draft: NewRelative): Promise<string | null>;
   onShowPath(): void;
   onViewAs(): void;
 }
@@ -111,7 +113,10 @@ export function ProfilePanel(props: Props) {
   const { data, graph, viewerId, person, kin, lang, onClose, onSelect } = props;
   const [mode, setMode] = useState<'view' | 'edit' | RelativeKind>(props.startEditing ? 'edit' : 'view');
   const [draft, setDraft] = useState<Person>(person);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  /** The last save went through in part: some groups were stored and some refused. */
+  const [partly, setPartly] = useState(false);
 
   const viewer = graph.byId.get(viewerId);
   const isSelf = viewerId === person.id;
@@ -159,10 +164,10 @@ export function ProfilePanel(props: Props) {
   if (mode === 'edit') {
     const set = (key: TextField, value: string) => setDraft((d) => ({ ...d, [key]: value }));
     const setLevel = (group: FieldGroup, level: Visibility) => setDraft((d) => ({ ...d, visibility: { ...d.visibility, [group]: level } }));
-    const save = () => {
-      if (!draft.given.trim()) return setError('Add a first name to save.');
-      if (draft.birthDate && dateValue(draft.birthDate) === null) return setError('Write the date of birth as 1962 or 1962-08-15.');
-      if (draft.deathDate && dateValue(draft.deathDate) === null) return setError('Write the date of passing as 2009 or 2009-11-18.');
+    const save = async () => {
+      if (!draft.given.trim()) return setError(['Add a first name to save.']);
+      if (draft.birthDate?.trim() && !dateParts(draft.birthDate)) return setError(['Write the date of birth as 1962 or 1962-08-15.']);
+      if (draft.deathDate?.trim() && !dateParts(draft.deathDate)) return setError(['Write the date of passing as 2009 or 2009-11-18.']);
       const clean: Person = { ...draft };
       const bag = clean as unknown as Record<string, string | undefined>;
       for (const group of GROUPS) {
@@ -172,11 +177,26 @@ export function ProfilePanel(props: Props) {
           else delete bag[key];
         }
       }
-      if (!clean.deceased) delete clean.deathDate;
-      props.onSave(clean);
-      setMode('view');
-      setError('');
+      if (isDeceased(clean)) clean.deceased = true;
+      else {
+        delete clean.deceased;
+        delete clean.deathDate;
+      }
+      setSaving(true);
+      setError([]);
+      try {
+        const refused = await props.onSave(clean);
+        setPartly(refused.length > 0);
+        if (refused.length) setError(['Not everything was saved.', ...refused]);
+        else setMode('view');
+      } catch {
+        setError(['Could not reach the server, so nothing was saved. Check your connection and try again.']);
+      } finally {
+        setSaving(false);
+      }
     };
+    // Recording a passing opens the age and blood group to the family, so the server takes it only from someone who already sees them.
+    const mayRecordPassing = isDeceased(person) || sees('personal');
 
     return (
       <aside className="panel" aria-label={`Edit ${fullName(person)}`}>
@@ -195,7 +215,7 @@ export function ProfilePanel(props: Props) {
                   const photo = await squarePhoto(file);
                   setDraft((d) => ({ ...d, photo }));
                 } catch {
-                  setError('That file could not be read as a picture. Try a JPEG or PNG.');
+                  setError(['That file could not be read as a picture. Try a JPEG or PNG.']);
                 }
               }}
             />
@@ -210,6 +230,11 @@ export function ProfilePanel(props: Props) {
             <p key={group} className="locked">
               <Icon name="lock" size={15} />
               {GROUP_LABEL[group]}: {person.given || 'this person'} {HIDDEN_NOTE[levelFor(person, group)]}, so you cannot change it here.
+            </p>
+          ) : group === 'birthday' && !sees('personal') ? (
+            <p key={group} className="locked">
+              <Icon name="lock" size={15} />
+              {GROUP_LABEL[group]}: only someone who can also see {person.given || 'this person'}’s year of birth can change the date.
             </p>
           ) : (
             <fieldset key={group} className="edit-group">
@@ -249,9 +274,10 @@ export function ProfilePanel(props: Props) {
                     </select>
                   </label>
                   <label className="check">
-                    <input type="checkbox" checked={isDeceased(draft)} onChange={(e) => setDraft((d) => ({ ...d, deceased: e.target.checked, deathDate: e.target.checked ? d.deathDate : undefined }))} />
+                    <input type="checkbox" checked={isDeceased(draft)} disabled={!mayRecordPassing} onChange={(e) => setDraft((d) => ({ ...d, deceased: e.target.checked, deathDate: e.target.checked ? d.deathDate : undefined }))} />
                     <span>Has passed away</span>
                   </label>
+                  {!mayRecordPassing && <p className="hint">Only someone who can see {person.given || 'this person'}’s age and blood group can record that they have passed away.</p>}
                   {isDeceased(draft) && (
                     <label className="field">
                       <span>Date of passing</span>
@@ -263,25 +289,21 @@ export function ProfilePanel(props: Props) {
             </fieldset>
           ))}
 
-          {person.id !== data.meId && (
-            <button
-              type="button"
-              className="text-button is-danger"
-              onClick={() => {
-                if (window.confirm(`Remove ${fullName(person)} from the tree? Their links to parents, partners and children go too.`)) props.onRemove();
-              }}
-            >
-              Remove {person.given || 'this person'} from the tree
-            </button>
-          )}
+          <p className="hint">Nobody can be removed from the tree yet.</p>
         </div>
         <footer className="panel-foot">
-          {error && <p className="error" role="alert">{error}</p>}
-          <button type="button" className="button" onClick={() => { setDraft(person); setMode('view'); setError(''); }}>
-            Cancel
+          {error.length > 0 && (
+            <div className="error" role="alert">
+              {error.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </div>
+          )}
+          <button type="button" className="button" disabled={saving} onClick={() => { setDraft(person); setMode('view'); setError([]); setPartly(false); }}>
+            {partly ? 'Done' : 'Cancel'}
           </button>
-          <button type="button" className="button is-primary" onClick={save}>
-            Save changes
+          <button type="button" className="button is-primary" disabled={saving} onClick={save}>
+            {saving ? 'Saving…' : 'Save changes'}
           </button>
         </footer>
       </aside>
@@ -292,14 +314,14 @@ export function ProfilePanel(props: Props) {
     return (
       <aside className="panel" aria-label={`Add a relative of ${fullName(person)}`}>
         {header}
-        <AddRelative kind={mode} person={person} graph={graph} onCancel={() => setMode('view')} onAdd={(d) => props.onAdd(mode, d)} />
+        <AddRelative kind={mode} person={person} graph={graph} nameOf={nameOf} onCancel={() => setMode('view')} onAdd={(d) => props.onAdd(mode, d)} />
       </aside>
     );
   }
 
   const age = ageOf(person);
   const birthYear = yearOf(person.birthDate);
-  const dayMonth = dayMonthOf(person.birthDate);
+  const dayMonth = birthdayOf(person);
   const waDigits = (person.whatsapp ?? '').replace(/\D/g, '');
 
   const section = (group: FieldGroup, rows: ReactNode[]) => {
@@ -358,7 +380,7 @@ export function ProfilePanel(props: Props) {
             </button>
           )}
           {editable && (
-            <button type="button" className="button" onClick={() => { setDraft(person); setMode('edit'); }}>
+            <button type="button" className="button" onClick={() => { setDraft(person); setError([]); setMode('edit'); }}>
               <Icon name="edit" /> Edit
             </button>
           )}
@@ -444,7 +466,17 @@ export function ProfilePanel(props: Props) {
 
 const KIND_LABEL: Record<RelativeKind, string> = { parent: 'parent', partner: 'partner', child: 'child', sibling: 'sibling' };
 
-function AddRelative({ kind, person, graph, onCancel, onAdd }: { kind: RelativeKind; person: Person; graph: Graph; onCancel(): void; onAdd(draft: NewRelative): void }) {
+interface AddProps {
+  kind: RelativeKind;
+  person: Person;
+  graph: Graph;
+  /** A person's name as the viewer may see it. */
+  nameOf(id: string): string;
+  onCancel(): void;
+  onAdd(draft: NewRelative): Promise<string | null>;
+}
+
+function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps) {
   const partners = graph.partners.get(person.id) ?? [];
   const [given, setGiven] = useState('');
   const [surname, setSurname] = useState(kind === 'partner' ? '' : kind === 'parent' ? (person.maidenName ?? person.surname) : person.surname);
@@ -452,16 +484,28 @@ function AddRelative({ kind, person, graph, onCancel, onAdd }: { kind: RelativeK
   const otherParent = graph.byId.get(person.parents[0] ?? '');
   const [gender, setGender] = useState<Gender | ''>(kind === 'partner' ? opposite(person.gender) : kind === 'parent' ? opposite(otherParent?.gender) : '');
   const [other, setOther] = useState(partners[partners.length - 1] ?? '');
+  const [birthDate, setBirthDate] = useState('');
+  const [deceased, setDeceased] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
 
   return (
     <form
       className="panel-form"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
+        if (adding) return;
         if (!given.trim()) return setError('Add a first name to continue.');
         if (!gender) return setError('Choose a gender to continue. It decides the relation names.');
-        onAdd({ given, surname, gender, otherParentId: kind === 'child' && other ? other : undefined });
+        if (birthDate.trim() && !dateParts(birthDate)) return setError('Write the date of birth as 1962 or 1962-08-15.');
+        setAdding(true);
+        setError('');
+        // When it works, the panel moves on to the new relative and this form goes away.
+        const refused = await onAdd({ given, surname, gender, otherParentId: kind === 'child' && other ? other : undefined, birthDate: birthDate.trim() || undefined, deceased });
+        if (refused) {
+          setError(refused);
+          setAdding(false);
+        }
       }}
     >
       <div className="panel-body">
@@ -496,22 +540,30 @@ function AddRelative({ kind, person, graph, onCancel, onAdd }: { kind: RelativeK
             <select value={other} onChange={(e) => setOther(e.target.value)}>
               {partners.map((id) => (
                 <option key={id} value={id}>
-                  {fullName(graph.byId.get(id)!)}
+                  {nameOf(id)}
                 </option>
               ))}
               <option value="">Not in the tree</option>
             </select>
           </label>
         )}
-        <p className="hint">You can add a photo, dates and other details on the next screen.</p>
+        <label className="field">
+          <span>Date of birth, if you know it</span>
+          <input type="text" value={birthDate} placeholder="1962 or 1962-08-15" onChange={(e) => setBirthDate(e.target.value)} />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={deceased} onChange={(e) => setDeceased(e.target.checked)} />
+          <span>Has passed away</span>
+        </label>
+        <p className="hint">Add what you know now. Afterwards the profile can be changed by the person themselves, a child’s parents and the admins of their family.</p>
       </div>
       <footer className="panel-foot">
         {error && <p className="error" role="alert">{error}</p>}
-        <button type="button" className="button" onClick={onCancel}>
+        <button type="button" className="button" disabled={adding} onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="button is-primary">
-          Add {KIND_LABEL[kind]}
+        <button type="submit" className="button is-primary" disabled={adding}>
+          {adding ? 'Adding…' : `Add ${KIND_LABEL[kind]}`}
         </button>
       </footer>
     </form>

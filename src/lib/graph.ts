@@ -50,6 +50,11 @@ export function dayMonthOf(d?: string): string | null {
   return `${day} ${MONTHS[month - 1]}`;
 }
 
+/** "15 August" for someone whose birthday is known, with or without the year. */
+export function birthdayOf(p: Person): string | null {
+  return dayMonthOf(p.birthDate) ?? (p.birthday ? dayMonthOf(`2000-${p.birthday}`) : null);
+}
+
 export function isDeceased(p: Person): boolean {
   return !!p.deceased || !!p.deathDate;
 }

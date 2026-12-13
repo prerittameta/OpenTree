@@ -17,14 +17,17 @@ interface Props {
   /** a as seen from b. */
   backward: Kinship | null;
   lang: Lang;
+  /** Whether the viewer may see this person's name. */
+  named(id: string): boolean;
   onSwap(): void;
   onClose(): void;
   onSelect(id: string): void;
 }
 
-export function CompareBar({ graph, compare, forward, backward, lang, onSwap, onClose, onSelect }: Props) {
+export function CompareBar({ graph, compare, forward, backward, lang, named, onSwap, onClose, onSelect }: Props) {
   if (compare.step === 'off') return null;
-  const name = (id: string) => graph.byId.get(id)?.given || 'this person';
+  const name = (id: string) => (named(id) && graph.byId.get(id)?.given) || 'this person';
+  const whole = (id: string) => (named(id) ? fullName(graph.byId.get(id)!) : 'A private profile');
 
   let content;
   if (compare.step === 'first') {
@@ -43,14 +46,14 @@ export function CompareBar({ graph, compare, forward, backward, lang, onSwap, on
     content = (
       <>
         <p className="compare-line">
-          <button type="button" className="link-button" onClick={() => onSelect(b.id)}>{fullName(b)}</button> is{' '}
-          <button type="button" className="link-button" onClick={() => onSelect(a.id)}>{fullName(a)}</button>’s
+          <button type="button" className="link-button" onClick={() => onSelect(b.id)}>{whole(b.id)}</button> is{' '}
+          <button type="button" className="link-button" onClick={() => onSelect(a.id)}>{named(a.id) ? fullName(a) : 'a private profile'}</button>’s
         </p>
         <p className="compare-term">
           <span className="kin-hindi">{forward.named ? shortLabel(forward, lang) : lang === 'hi' ? forward.hi : forward.descEn}</span>
         </p>
         <ol className="compare-steps">
-          <li>{a.given}</li>
+          <li>{name(a.id)}</li>
           {forward.steps.map((s, i) => (
             <li key={i}>
               <span className="step-word">{stepWord(s, lang)}</span> {name(s.to)}
@@ -59,7 +62,7 @@ export function CompareBar({ graph, compare, forward, backward, lang, onSwap, on
         </ol>
         {backward && (
           <p className="compare-back">
-            And {a.given} is {b.given}’s <strong>{backward.named ? shortLabel(backward, lang) : backward.descEn}</strong>
+            And {name(a.id)} is {name(b.id)}’s <strong>{backward.named ? shortLabel(backward, lang) : backward.descEn}</strong>
             <button type="button" className="bar-button is-small" onClick={onSwap}>
               <Icon name="swap" size={15} /> Swap
             </button>

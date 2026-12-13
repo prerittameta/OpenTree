@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { sampleData } from './data/sample';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Lang, Person, TreeData } from './types';
+import type { Account, Backend } from './lib/backend';
 import { buildGraph, fullName } from './lib/graph';
 import { kinshipBetween, kinshipFrom } from './lib/kinship';
 import { computeLayout } from './lib/layout';
+import { canEdit, canSee } from './lib/privacy';
+import { CANNOT_ADD, addRelative, explain, loadTree, savePerson } from './lib/remote';
+import { createSignIn } from './lib/signin';
 import { DEVICE_DARK, loadThemeSetting, resolveTheme, saveThemeSetting, type ThemeSetting } from './lib/theme';
-import { addRelative, blankTree, isTreeData, loadData, removePerson, saveData, updatePerson, type NewRelative, type RelativeKind } from './lib/store';
+import type { NewRelative, RelativeKind } from './lib/store';
 import { CompareBar, type Compare } from './components/CompareBar';
+import { LoadFailed, SignInScreen, StartScreen, Waiting } from './components/Gate';
 import { Icon } from './components/Icon';
 import { ProfilePanel } from './components/ProfilePanel';
 import { TopBar } from './components/TopBar';
@@ -47,19 +51,92 @@ function useTheme() {
   return [setting, choose] as const;
 }
 
-export default function App() {
-  const [data, setData] = useState<TreeData>(loadData);
+/** Remembers that a link was sent, for this tab only. A browser that blocks storage simply forgets on a reload. */
+function tabMemory(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Signed out, the sign-in screen. Signed in, the tree the server holds for that account. */
+export default function App({ backend }: { backend: Backend }) {
+  const [theme, setTheme] = useTheme();
+  const signIn = useMemo(
+    () => createSignIn(backend, { returnTo: window.location.origin + window.location.pathname, memory: tabMemory() }),
+    [backend],
+  );
+  useEffect(() => signIn.start(), [signIn]);
+  const state = useSyncExternalStore(signIn.subscribe, signIn.get);
+
+  if (state.step === 'starting') return <Waiting>Opening Open Tree…</Waiting>;
+  if (state.step !== 'in') {
+    return <SignInScreen state={state} onSend={signIn.send} onStartOver={signIn.startOver} onPracticeLink={backend.openPracticeLink} />;
+  }
+  return <Home key={state.account.id} backend={backend} account={state.account} problem={state.problem} theme={theme} onTheme={setTheme} onSignOut={signIn.signOut} />;
+}
+
+interface HomeProps {
+  backend: Backend;
+  account: Account;
+  /** Something about the account that went wrong, such as a sign-out that could not reach the server. */
+  problem?: string;
+  theme: ThemeSetting;
+  onTheme(theme: ThemeSetting): void;
+  onSignOut(): void;
+}
+
+type Loaded = { step: 'loading' } | { step: 'nobody' } | { step: 'failed' } | { step: 'ready'; data: TreeData };
+
+/** Fetches what the server holds for the signed-in account, and shows the tree once it is here. */
+function Home(props: HomeProps) {
+  const { backend, account } = props;
+  const [loaded, setLoaded] = useState<Loaded>({ step: 'loading' });
+
+  /** Reads the tree again. When that fails, a tree already on screen stays, and the caller hears of it. */
+  const load = useCallback(async () => {
+    try {
+      const data = await loadTree(backend);
+      setLoaded(data ? { step: 'ready', data } : { step: 'nobody' });
+      return data;
+    } catch (error) {
+      setLoaded((was) => (was.step === 'ready' ? was : { step: 'failed' }));
+      throw error;
+    }
+  }, [backend]);
+
+  useEffect(() => {
+    load().catch(() => undefined);
+  }, [load]);
+
+  const retry = () => {
+    setLoaded({ step: 'loading' });
+    load().catch(() => undefined);
+  };
+
+  if (loaded.step === 'loading') return <Waiting>Getting your family tree…</Waiting>;
+  if (loaded.step === 'failed') return <LoadFailed account={account} onRetry={retry} onSignOut={props.onSignOut} />;
+  if (loaded.step === 'nobody') return <StartScreen store={backend} account={account} problem={props.problem} onStarted={retry} onRetry={retry} onSignOut={props.onSignOut} />;
+  return <Tree {...props} data={loaded.data} onReload={load} />;
+}
+
+interface TreeProps extends HomeProps {
+  data: TreeData;
+  /** Reads the tree from the server again, after a change. */
+  onReload(): Promise<TreeData | null>;
+}
+
+function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSignOut, problem }: TreeProps) {
   const [viewerChoice, setViewerChoice] = useState(data.meId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [compare, setCompare] = useState<Compare>({ step: 'off' });
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'hi'));
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(problem ?? '');
   const [hint, setHint] = useState(() => !localStorage.getItem(HINT_KEY));
-  const [refit, setRefit] = useState(0);
   const canvas = useRef<CanvasHandle>(null);
   const narrow = useMedia('(max-width: 760px)');
-  const [theme, setTheme] = useTheme();
 
   const graph = useMemo(() => buildGraph(data), [data]);
   const layout = useMemo(() => computeLayout(data, graph), [data, graph]);
@@ -72,8 +149,8 @@ export default function App() {
   const backward = useMemo(() => (compare.step === 'shown' ? kinshipBetween(graph, compare.b, compare.a) : null), [graph, compare]);
 
   useEffect(() => {
-    if (!saveData(data)) setNotice('This browser has run out of room to save. Remove a few photos, or save a copy from the menu.');
-  }, [data]);
+    if (problem) setNotice(problem);
+  }, [problem]);
 
   useEffect(() => {
     localStorage.setItem(LANG_KEY, lang);
@@ -90,8 +167,8 @@ export default function App() {
     canvas.current?.fit(false);
     const timer = setTimeout(() => canvas.current?.focus(data.meId), 700);
     return () => clearTimeout(timer);
-    // Runs on first load and whenever the whole tree is replaced.
-  }, [refit]);
+    // Runs once, when the tree first arrives.
+  }, []);
 
   useEffect(() => {
     if (selectedId) canvas.current?.focus(selectedId);
@@ -120,15 +197,7 @@ export default function App() {
     } else open(id);
   };
 
-  const replaceTree = (next: TreeData, editOwner = false) => {
-    setData(next);
-    setViewerChoice(next.meId);
-    setSelectedId(editOwner ? next.meId : null);
-    setEditId(editOwner ? next.meId : null);
-    setCompare({ step: 'off' });
-    setRefit((n) => n + 1);
-  };
-
+  /** Downloads the part of the tree this account can see, as a file. */
   const exportTree = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
@@ -138,28 +207,37 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
-  const importTree = async (file: File) => {
+  /** Adds a relative of the open profile on the server, then shows them. Resolves to what went wrong, if anything. */
+  const add = async (kind: RelativeKind, draft: NewRelative): Promise<string | null> => {
+    if (!selectedId) return null;
+    let id: string;
     try {
-      const parsed: unknown = JSON.parse(await file.text());
-      if (!isTreeData(parsed)) throw new Error('shape');
-      if (window.confirm('Open this copy? It replaces the tree now on screen.')) replaceTree(parsed);
+      id = await addRelative(backend, kind, selectedId, draft);
+    } catch (error) {
+      return explain(error, CANNOT_ADD);
+    }
+    try {
+      const next = await onReload();
+      const added = next?.people.find((p) => p.id === id);
+      if (next && added) {
+        setSelectedId(id);
+        // Whoever adds a relative may go on editing them only if the rules let them.
+        setEditId(canEdit(next, buildGraph(next), next.meId, added) ? id : null);
+      }
+      return null;
     } catch {
-      setNotice('That file is not a saved Open Tree copy. Choose a file made with “Save a copy to this device”.');
+      return 'The relative was added, but the tree could not be read again. Check your connection and reload the page.';
     }
   };
 
-  const add = (kind: RelativeKind, draft: NewRelative) => {
-    if (!selectedId) return;
-    const out = addRelative(data, kind, selectedId, draft);
-    if (!out) return;
-    setData(out.data);
-    setSelectedId(out.id);
-    setEditId(out.id);
-  };
-
-  const save = (person: Person) => {
-    setData((d) => updatePerson(d, person));
-    setEditId(null);
+  /** Saves an edited profile on the server. Resolves to one line for each part the server refused. */
+  const save = async (person: Person): Promise<string[]> => {
+    const before = graph.byId.get(person.id);
+    if (!before) return [];
+    const refused = await savePerson(backend, before, person);
+    await onReload();
+    if (!refused.length) setEditId(null);
+    return refused;
   };
 
   const insets = {
@@ -205,14 +283,9 @@ export default function App() {
         }}
         onLang={setLang}
         onTheme={setTheme}
+        account={account}
         onExport={exportTree}
-        onImport={importTree}
-        onReset={() => {
-          if (window.confirm('Bring back the sample family? The tree now on screen will be replaced. Save a copy first if you want to keep it.')) replaceTree(sampleData());
-        }}
-        onNew={() => {
-          if (window.confirm('Start your own tree? The tree now on screen will be replaced. Save a copy first if you want to keep it.')) replaceTree(blankTree(), true);
-        }}
+        onSignOut={onSignOut}
       />
 
       {viewerId !== data.meId && (
@@ -257,6 +330,10 @@ export default function App() {
         forward={forward}
         backward={backward}
         lang={lang}
+        named={(id) => {
+          const p = graph.byId.get(id);
+          return !!p && canSee(data, graph, viewerId, p, 'identity');
+        }}
         onSwap={() => compare.step === 'shown' && setCompare({ step: 'shown', a: compare.b, b: compare.a })}
         onClose={() => setCompare({ step: 'off' })}
         onSelect={open}
@@ -276,10 +353,6 @@ export default function App() {
           onSelect={open}
           onSave={save}
           onAdd={add}
-          onRemove={() => {
-            setData((d) => removePerson(d, selected.id));
-            setSelectedId(null);
-          }}
           onShowPath={() => {
             setCompare({ step: 'shown', a: viewerId, b: selected.id });
             setSelectedId(null);

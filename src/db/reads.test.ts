@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { closeness, type Closeness } from '../lib/privacy';
 import type { FieldGroup } from '../types';
 import { GROUP_TABLE, differences, elderByApp, expectedFor, graphOf, publicRelations, readEverything, readSql, sees } from './expected';
-import { GROUPS, NO_CLAIM_USER, openDb, type Db, type Row } from './harness';
+import { CLOSED_TABLES, GROUPS, NO_CLAIM_USER, openDb, type Db, type Row } from './harness';
 
 let db: Db;
 let tables: string[];
@@ -242,7 +242,7 @@ describe('someone outside the family', () => {
     const got = await db.as(NO_CLAIM_USER, (q) => readEverything(db, q, tables));
     expect(got).toEqual(expectedFor(db.data, null));
     for (const table of open) expect(got[table], table).toEqual([]);
-    expect(tables.filter((t) => !open.includes(t))).toEqual(['claim_holds', 'sibling_places']);
+    expect(tables.filter((t) => !open.includes(t))).toEqual(CLOSED_TABLES);
   });
 
   it('reads nothing of the Sharmas or the Mishras from an unrelated family', async () => {

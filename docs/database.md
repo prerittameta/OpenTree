@@ -2,7 +2,7 @@
 
 Phase 1 moves the family tree from one browser to a server. This page explains, in plain words, what the server stores and how it makes sure a relative reads only what they are allowed to.
 
-The server is [Supabase](https://supabase.com), which is a Postgres database with sign-in in front of it. Everything described here is in the files under `supabase/migrations/`: the first holds the tables and rules, the second two decisions made afterwards, the third makes the order of siblings a stored fact, and the fourth closes what a review of the third found. Nothing in the app uses it yet: sign-in screens, loading the tree from the server and invitations come in later slices.
+The server is [Supabase](https://supabase.com), which is a Postgres database with sign-in in front of it. Everything described here is in the files under `supabase/migrations/`: the first holds the tables and rules, the second two decisions made afterwards, the third makes the order of siblings a stored fact, and the fourth closes what a review of the third found. Three more add invitations, claiming a profile, asking before linking, family admins handing the role on, and removing a person softly (see "Invitations, claims and requests" below). Nothing in the app uses any of it yet: sign-in screens and loading the tree from the server come in later slices.
 
 ## The idea in one paragraph
 
@@ -38,7 +38,11 @@ How near you stand to another person decides what you see of them, exactly as in
 | `unions` | Couples: only the fact that two people are one |
 | `union_details` | What else is known about a couple: married or not, the order among each partner's couples, the dates, and whether and how it ended |
 | `person_claims` | Which account has claimed which person |
-| `claim_holds` | For each relative added, the people with accounts whose agreement is needed before the profile can be claimed. Usually nobody. No browser reads it |
+| `claim_holds` | For each relative added, the people with accounts whose agreement is needed before the profile can be claimed, and who added the relative. Usually nobody is waited for. No browser reads it |
+| `invitations` | One row per invitation: which profile, who made it, when it runs out, and a hash of the code. The code itself is never kept. No browser reads it |
+| `claim_attempts` | An account that used an invitation and waits for the relatives who have to agree. No browser reads it |
+| `requests` | A question put to one person with an account, which they accept or decline. No browser reads it; `my_requests` and `my_sent_requests` answer for it |
+| `removed_people` | People who have been removed and are hidden from everyone. No browser reads it |
 
 **A person's details**, one table per group, so that each group can be shared separately:
 
@@ -82,6 +86,8 @@ An admin is a member of the family they look after. They see the structure of th
 
 What being an admin does give is the right to edit profiles in their family, and only the groups they can see.
 
+An admin can make another member of the family an admin (`make_admin`), and can step down (`step_down`). Nobody takes the role from someone else, and the last admin cannot leave: a family always keeps one admin who can be seen. The new admin must have an account, because a profile with none would hand the role to whoever claims it later. Neither call changes what anyone reads; the tests read every table as eight different people before and after and compare.
+
 ## Marriages, partners and step-parents
 
 The prototype knows one kind of couple. The database holds more:
@@ -124,7 +130,7 @@ Details are changed in place, a group at a time:
 - Nobody changes a group they cannot see.
 - The day and month of birth can be changed only by someone who can also see the year. Together they decide who counts as under 18, and so who sees a child's name.
 
-Everything else that changes the tree goes through six functions, each of which checks the caller first:
+Everything else that changes the tree goes through functions, each of which checks the caller first. The first six are older; the others are described under "Invitations, claims and requests", "Removing a person" and "Family admins".
 
 | Function | What it does | Who may |
 | --- | --- | --- |
@@ -134,6 +140,12 @@ Everything else that changes the tree goes through six functions, each of which 
 | `set_union` | Changes a couple's details, including recording that it ended | Whoever can read the details and may act for both partners |
 | `set_visibility` | Chooses who can see one group | The person themselves. For a profile with no account, whoever may edit it, for groups they can see |
 | `set_sibling_order` | Says in which order a person's children were born, eldest first | That person, or one of those children. They are close family to every one of the children, so they see them all. An admin who is neither cannot, because they may not see every child |
+| `create_invitation(profile_id)` | A code that lets an account claim a profile with no account | Whoever may act for that profile |
+| `preview_invitation(code)`, `redeem_invitation(code)`, `my_claim()`, `cancel_claim()` | Looking at, using, following and giving up a claim | An account with no profile |
+| `my_invitations()` | The invitations the caller made or may act for | Any account |
+| `ask_to_add_relative(...)`, `ask_to_change_union(...)`, `answer_request(request_id, accept)`, `withdraw_request(request_id)`, `my_requests()`, `my_sent_requests()` | Asking before linking | See above |
+| `make_admin(family_id, person_id)`, `step_down(family_id)` | Handing on the admin role, and stepping down | An admin of that family |
+| `remove_person(person_id)`, `restore_person(person_id)`, `my_removed()` | Removing a person from sight and bringing them back | See "Removing a person" |
 
 A relative added through `add_relative` has no place among their siblings until someone sets one. Until then the app can say "brother" but not "elder brother".
 
@@ -164,24 +176,53 @@ A refusal is only given when the caller can see both the person with the account
 - it cannot be claimed until they have agreed, since claiming is what would make an account close family to them;
 - until then it is not in their tree at all, so nobody can put a made-up relative, or words of their own, in front of someone who was never asked.
 
-Only the project owner can lift a hold for now; invitations will need to ask the person.
+A hold is lifted only by the account it waits for. That account is sent a request (see `my_requests`) that says how the new profile stands to them, child, parent, partner or brother or sister, and who added it where they can see that person. They agree, and the profile appears in their tree, or refuse, and it stays hidden from them and can never be claimed. Nobody else can answer for them, and the person who added the relative is never told that anyone was asked. The project owner can still change the list with the secret key.
 
 The new person joins those of the same families that the caller belongs to. Nobody places a profile in a family they have no part in. Someone adding a relative of another person is refused whenever the new profile would end up in no family the caller belongs to, whether that other person is in a family the caller cannot see or in none.
+
+## Invitations, claims and requests
+
+Every function here is for a signed-in account, not for a guest sign-in, and each refuses in the same words whether or not people the caller cannot see are involved.
+
+**Invitations.** Whoever may act for a profile with no account (a family admin, or the parent of a child under 18) makes an invitation with `create_invitation`. It returns a code, once; the database keeps only a hash, so nobody who reads it, the project owner included, can use the codes in it. The code works once and runs out after seven days. A newer invitation for the same profile ends the older one. Making one tells the caller nothing about who waits for the profile. `my_invitations` lists them without the codes. `preview_invitation` shows the profile's name and who made the invitation, so the person can check it is theirs before using it. Whoever holds the code is trusted with that name, because the person who made it chose to hand it over.
+
+**Claiming.** `redeem_invitation` is used by an account that has no profile yet. A wrong, used, replaced or expired code, a profile that has an account, a guest, or an account that already has a profile or is already waiting: all are refused in the same words.
+
+Claiming a profile makes the account close family to its parents, children, partner and brothers and sisters, who then see each other's close-family details. So **every one of those who already has an account must agree first**, except the person who made the invitation, who agreed by making it. If nobody has to be asked, the account claims at once (`claimed`). Otherwise it waits (`waiting`), each of them is sent a request, and the claim completes when the last one accepts. One refusal ends it (`declined`) and the code is used up; the family can make a new one. A close relative who gets an account while the claim waits is asked too. The account waiting can give up with `cancel_claim`, and sees how it is going with `my_claim`, which says nothing about who was asked. A profile on hold waits first for the hold to be released (see above), then for the relatives. Until a claim completes the account reads nothing at all.
+
+**Asking before linking.** Where `add_relative` or `set_union` refuse because another person with an account must act, there is now a way to ask them:
+
+- `ask_to_add_relative` takes the same arguments as `add_relative`. The new profile is added, put on hold for each person with an account who would gain a close relative, and each of those the caller can see is asked. Nothing changes for them until they accept: until then the new profile is not in their tree at all, so they read not one row more. If they accept, it appears. If one of them refuses, or the caller takes the request back with `withdraw_request`, the links it made are taken back, and the new profile with them if nothing else has been attached to it. It refuses when nobody the caller can see needs asking, which says nothing about people they cannot see: those are put on hold in both cases, as `add_relative` does.
+- `ask_to_change_union` takes the same arguments as `set_union`, for a couple of whom the caller is one and the other has an account. The other partner is shown exactly what is proposed and nothing changes until they accept. The rules are checked again when they accept. A death cannot be recorded for someone who has an account, and a couple that has parted still cannot be brought back together.
+- `answer_request` accepts or declines a request addressed to the caller, once, and nobody else can. `my_requests` lists the ones addressed to the caller, and `my_sent_requests` the ones the caller made to people they can see.
+
+A hold put on a relative for someone the caller cannot see is a request too, but it is not in `my_sent_requests`: the caller must not learn that anyone was asked.
+
+## Removing a person
+
+`remove_person` hides a person from everyone. Nothing is deleted, and their children, parents and marriages stay: a child keeps the remaining parent, and the others read the tree as if the person were not there. It is allowed:
+
+- to whoever added the person, or an admin of one of their families, if the person has no account;
+- to the person themselves, if they have an account, and to nobody else.
+
+The caller must be able to see the person. The refusal is the same whether the person does not exist, is out of sight, is already removed, has an account that is not the caller's, or is not the caller's to remove. The one other refusal is for the last admin of a family the caller belongs to, who must hand the role on first. A removed person is left out of everyone's tree, and every rule reads from the tree, so no table, no function and no row count shows them. An account whose person was removed sees nothing and can do nothing a profile would allow until it brings itself back. A claim waiting for the person ends, and its invitation can no longer be used.
+
+`restore_person` brings them back, and the same people may: the person themselves, or whoever added them or looks after one of their families. A removed person is out of everyone's sight, so it cannot ask whether the caller can see them; it asks whether the caller added them or looks after one of their families. A person who was never removed is refused like one who does not exist. `my_removed` lists those the caller may bring back, with their names, which the caller already knows.
 
 ## What is refused, whoever asks
 
 These would let someone see more than they should, so no rule allows them from a browser:
 
-- Claiming a profile, or changing which profile an account has claimed. Invitations will do this in a later slice.
-- Making yourself or anyone else an admin, or a member of a family.
+- Claiming a profile, or changing which profile an account has claimed, except by using an invitation and the agreement it needs.
+- Making yourself an admin, or anyone a member of a family. An admin can make another member an admin; nobody else can.
 - Linking two families.
 - Joining two people who are already in the tree as parent and child, or as a couple. Either would make them close family.
 - Changing who can see a group on a profile that has its own account, unless it is yours.
 - Marking someone as passed away when you cannot already see their age and blood group. Doing so opens those to the family by default, so it would be a way to open them for yourself.
 - Bringing a divorced or separated couple back together. It would make the two close family again.
-- Giving someone who has an account a new parent, child, sibling, partner or step-parent without them.
+- Giving someone who has an account a new parent, child, sibling, partner or step-parent without them. `add_relative` refuses; `ask_to_add_relative` asks them instead.
 - Changing a child's birthday without being able to see their year of birth.
-- Removing anyone or anything.
+- Deleting anyone or anything. A person can be removed from sight, and brought back (see "Removing a person").
 
 The project owner can still do all of these with the secret key, which never goes to a browser.
 
@@ -192,6 +233,11 @@ The project owner can still do all of these with the secret key, which never goe
 - **Reading** (`src/db/reads.test.ts`, `src/db/levels.test.ts`). For every person in the test tree as the viewer, every row of every table, and of the two functions that answer like tables, is compared with what `src/lib/privacy.ts` says that viewer may see. The order of siblings is also checked against the app's own "who is older" for every pair, so the app would name every relation as it does today. This is done with the levels as stored, with every group of every person set to each of the four levels in turn, and with two random mixes. The test tree is the sample family of 58 plus 21 more people: unrelated families, a family linked to only one side, and a household with a divorce, a second marriage, a death, unmarried partners, a separated couple, a child with one known parent and two step-parents.
 - **Writing** (`src/db/writes.test.ts`). The profiles each viewer can change are compared with the app's rule. Then every attack in the list above is tried and must be refused, and a battery of allowed and refused changes is run to check that no change ever shows the person making it a row they could not read before.
 - **The rules themselves** (`src/db/catalog.test.ts`). Read from the database's own records: every table is closed by default, a browser that is not signed in has no rights at all, and a signed-in one has exactly the rights listed here. A new table or function without rules fails these tests.
+
+- **Invitations, claims and requests** (`src/db/invitations.test.ts`, `requests.test.ts`). An invitation used twice, expired, replaced or by the wrong account; a claim that needs every close relative to agree, and ends at the first refusal; a request answered by someone it was not addressed to; a profile on hold released only by the account it waits for; a marriage between two accounts changed only after both agree. Each refusal is compared with the same call about a person who does not exist, and with the same call when a hidden relative with an account stands behind the profile.
+- **Admins** (`src/db/admins.test.ts`). Becoming an admin changes nothing anyone reads, and the new admin edits exactly the groups the app's rules allow; the last admin cannot step down.
+- **Removing people** (`src/db/removal.test.ts`). After a removal, every table and function is read as twelve people and compared with the app's rules for a tree without that person; restoring returns exactly what was there. Who may remove and restore, the same refusal for people out of sight, and the last-admin rule.
+- **Applying to a project that already holds data** (`src/db/migrate.test.ts`). Existing holds become requests.
 
 The tests also loosen a rule on purpose and check that the comparison notices.
 
@@ -214,6 +260,8 @@ npx --yes supabase@3.6.0 db push --remote="$SUPABASE_DB_URL" --yes
 The hosted project is "OpenTree" in Mumbai (`ap-south-1`), at `https://msvyqbyhxywtepamntus.supabase.co`. Its publishable key, which is meant to be public, is in `scripts/check-hosted.mjs`. Mumbai is the nearest region for relatives in India: a first request from Delhi takes about 0.1 seconds.
 
 All four migrations were applied to it on 13 December 2026. Afterwards `node scripts/check-hosted.mjs` passed: all 18 tables are there, and every read, every write and all eight function calls from a browser that is not signed in were refused. What a signed-in relative can read has only been checked in the tests so far, since the app has no sign-in yet.
+
+The three migrations after those, `20261214000000_invitations_and_requests.sql`, `20261214010000_family_admins.sql` and `20261214020000_remove_people.sql`, have not been applied yet. The checking script reads the migrations itself, so it will cover their new tables and functions.
 
 An earlier project in Sydney (`ap-southeast-2`) received the first migration on 13 December 2026 and passed the same check: all 16 tables were there, and every read, write and function call from a browser that is not signed in was refused. It was about three times slower from Delhi and has been replaced; nothing in this repository points at it any more.
 
@@ -269,9 +317,9 @@ Where the project had no rule, the stricter choice was made. Each of these is a 
 
 7a. *Decided, see above.* Who may set the order of siblings. What remains: for a generation where nobody has an account, only the project owner can set the order for now.
 7b. **A newly added relative has no place among their siblings** until someone sets one. The app will need to ask, or set it from the dates the person adding can see.
-8. **Who may record a marriage.** Only together with a new person, and only by the person marrying, or by someone acting for a profile with no account. Two people already in the tree cannot be joined from the app, and two people who both have accounts cannot change or end their marriage from the app, until there is a way for both to agree. Should one partner alone be enough to record that a marriage ended?
-9. **A recorded divorce or separation cannot be undone** from the app, because undoing it would make the two close family again. Only the project owner can correct a mistake.
-10. **Nobody with an account is given a relative behind their back** (see above), and that includes brothers and sisters. The cost is real: a child's second parent cannot be named if that parent has an account; a parent cannot add a second child once the first has an account; and a sibling cannot be added once a parent or another sibling has an account. Is waiting for invitations acceptable, or should, say, a parent be able to add their own children without asking the children they already have?
+8. **Who may record a marriage.** Only together with a new person, and only by the person marrying, or by someone acting for a profile with no account. Two people already in the tree cannot be joined from the app. Two people who both have accounts can now change or end their marriage by asking, and the other must accept (`ask_to_change_union`). Should one partner alone be enough to record that a marriage ended? And should two people already in the tree be able to ask to be recorded as a couple?
+9. **A recorded divorce or separation cannot be undone** from the app, not even by asking, because undoing it would make the two close family again. Only the project owner can correct a mistake.
+10. **Nobody with an account is given a relative behind their back** (see above), and that includes brothers and sisters. The cost is real: a child's second parent cannot be named if that parent has an account; a parent cannot add a second child once the first has an account; and a sibling cannot be added once a parent or another sibling has an account. `add_relative` still refuses; `ask_to_add_relative` asks those people, who must all accept. Is that acceptable, or should, say, a parent be able to add their own children without asking the children they already have?
 11. **Who may record that someone has passed away.** Only someone who can already see their age and blood group, because it opens those to the family.
 12. **Who may change a birthday.** Only someone who can also see the year of birth.
 13. **Levels of someone else's profile.** Never, once that profile has an account. Before that, whoever may edit it, and only so that they can still see the group afterwards.
@@ -279,17 +327,17 @@ Where the project had no rule, the stricter choice was made. Each of these is a 
 15. **A new relative joins only the families the person adding them belongs to.** The prototype copies every family of the person they are added to. So a child added by a father who is only in his own family does not join the mother's family as well; the mother, or an admin of both, would have to add the child. A relative who would end up in no family the caller belongs to is refused.
 16. **Adding a second parent does not record a marriage** between the two parents. The prototype does.
 17. **Starting a family is open** to any signed-in account, once, as "Start my own tree" is in the prototype. Should it be by invitation only?
-18. **Nothing can be removed** from the app yet, and a parent or partner link cannot be corrected once made.
+18. **Nothing is deleted** from the app. A person can be removed from sight and brought back, but a parent or partner link cannot be corrected once made.
 19. **There is no limit** on how many relatives an account may add or how many photos it stores.
 
 **For later slices**
 
-20. **Invitations.** Whoever claims a profile becomes close family to that profile's parents, children, partner and siblings. The rules above stop made-up relatives of people who have accounts, but an admin can still add relatives around profiles that have none. Claiming a profile should need a rule of its own, such as the agreement of the close relatives who do have accounts. A profile on hold (see "What can be changed from the browser") must stay unclaimable until the person it waits for has agreed.
+20. *Decided by taking the stricter option, to be confirmed.* **What a claim needs.** Every close relative with an account must accept, except the person who made the invitation, and one refusal ends it. The milder choices would be one relative, or most of them. Should the one who made the invitation also have to accept, and should a claim that nobody answers run out after some weeks? For now it waits until the account gives up.
 21. **Who has an account.** Anyone can tell whether a person they can see has an account, because adding a relative next to such a person is refused: an admin for the members of their family, a member for their own parent, partner, children and siblings.
 21a. **How many parents a profile has.** Whoever may act for a profile can tell it already has two parents by birth, even ones they cannot see, because a third is refused. This also lets a person a hold is waiting for notice that their child has gained a second recorded parent.
 21b. **A change nobody visible could have made.** A viewer who sees the order of siblings change, when none of the people they can see could have changed it, can infer that a child they cannot see exists and has an account.
-21c. **A profile on hold is still seen by others.** It is hidden from the person who was not asked, but someone who can see both still sees them as relatives, and the person not asked cannot object until the project owner acts. Refusing instead would give that person away to the one adding.
-21d. **A hold names only the accounts that exist when the relative is added.** If a close relative gets an account later, the hold does not know. Invitations must check again when a profile is claimed.
+21c. **A profile on hold is still seen by others.** It is hidden from the person who was not asked, but someone who can see both still sees them as relatives, and the person not asked can now agree or refuse (`my_requests`, `answer_request`), though until they do the profile is seen by others. Refusing instead would give that person away to the one adding.
+21d. *Closed for claims.* A hold names only the accounts that exist when the relative is added, but a claim now asks every close relative who has an account when it is made and again after each answer.
 21e. **A child with no place.** No place among siblings means none has been set. After a tree is loaded in bulk, that means no year of birth was recorded for that child.
 21f. **A direct database connection as a signed-in account** is not something a browser can open. If one were ever handed out, it could read counters that give away more than the rules allow.
 21g. **The day someone turns 18.** A child's name is for the family only, and from their 18th birthday for linked families too, as in the app. A linked family that looks every day therefore learns the exact date of birth of anyone who turns 18 with the usual settings. Changing on 1 January of that year would give away only the year. Which do you want?

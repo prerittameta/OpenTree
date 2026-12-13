@@ -26,7 +26,7 @@ export const MIGRATIONS: { name: string; sql: string }[] = Object.entries(migrat
  * every new table and function in public is handed to anon and authenticated, so
  * the migration is tested against the worst case.
  */
-const SUPABASE_SHIM = `
+export const SUPABASE_SHIM = `
   create role anon nologin noinherit;
   create role authenticated nologin noinherit;
   create role service_role nologin noinherit bypassrls;
@@ -59,6 +59,9 @@ const SUPABASE_SHIM = `
  * comparison with the app covers them the same way.
  */
 export const READ_FUNCTIONS = ['ended_unions', 'sibling_order'];
+
+/** Tables no browser may touch at all: they are reached only through functions. */
+export const CLOSED_TABLES = ['claim_attempts', 'claim_holds', 'invitations', 'removed_people', 'requests', 'sibling_places'];
 
 export const GROUPS: FieldGroup[] = ['identity', 'about', 'heritage', 'birthday', 'personal', 'contact'];
 export const LEVELS: Visibility[] = ['me', 'close', 'family', 'linked'];
@@ -202,6 +205,11 @@ export interface Db {
   sandbox<T>(fn: () => Promise<T>): Promise<T>;
   /** Runs `fn` as a signed-in account, the way Supabase presents one, then undoes its changes. */
   as<T>(userId: string, fn: (q: Query) => Promise<T>, moreClaims?: Row): Promise<T>;
+  /**
+   * Runs `fn` as a signed-in account and keeps what it changed. Only inside `sandbox`, which undoes it
+   * all at the end: it is for flows in which several accounts act one after another.
+   */
+  act<T>(userId: string, fn: (q: Query) => Promise<T>, moreClaims?: Row): Promise<T>;
   /** Runs `fn` as a browser with the publishable key and no sign-in, then undoes its changes. */
   asAnon<T>(fn: (q: Query) => Promise<T>): Promise<T>;
   /** Runs one statement that is expected to be refused, and returns the error. */
@@ -272,6 +280,20 @@ export async function openDb(): Promise<Db> {
     admin: run,
     sandbox,
     as: (userId, fn, moreClaims) => withRole('authenticated', { sub: userId, role: 'authenticated', aud: 'authenticated', ...moreClaims }, fn),
+    act: (userId, fn, moreClaims) => {
+      const inner = async () => {
+        await pg.exec('set local role authenticated');
+        await pg.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: userId, role: 'authenticated', aud: 'authenticated', ...moreClaims })]);
+        try {
+          return await fn(run);
+        } finally {
+          await pg.exec('reset role');
+          await pg.query(`select set_config('request.jwt.claims', '', true)`);
+        }
+      };
+      // Outside a sandbox there is no transaction for the role to be set in, so make one.
+      return depth === 0 ? sandbox(inner) : inner();
+    },
     asAnon: (fn) => withRole('anon', { role: 'anon' }, fn),
     refused: async (q, sql, params) => {
       let error: unknown;

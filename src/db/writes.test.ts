@@ -7,7 +7,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FieldGroup } from '../types';
 import { GROUP_TABLE, expectedWritable, publicRelations, readSql } from './expected';
-import { GROUPS, NO_CLAIM_USER, openDb, type Db, type Query, type Row } from './harness';
+import { CLOSED_TABLES, GROUPS, NO_CLAIM_USER, openDb, type Db, type Query, type Row } from './harness';
 
 let db: Db;
 let tables: string[];
@@ -184,6 +184,14 @@ describe('widening your own view by writing', () => {
         `select private.new_person('X', 'Y', 'o', false, null, null, null, array['${db.family('sharma')}'::uuid])`,
         `select private.order_siblings_by_birth()`,
         `select private.keep_no_statistics()`,
+        `select private.real_user()`,
+        `select private.is_removed('${db.person('prakash')}')`,
+        `select private.code_hash('0123456789abcdef0123456789abcdef')`,
+        `select * from private.close_with_accounts('${db.person('prakash')}')`,
+        `select private.relation_of('${db.person('aditi')}', '${db.person('prakash')}')`,
+        `select private.settle_claim('${NOBODY}')`,
+        `select private.undo_relative('${db.person('prakash')}', null)`,
+        `select private.add_relative_core(true, '${db.person('aditi')}', 'child', 'X', '', 'o', null, false, null, null, null, true)`,
       ]) {
         expect((await db.refused(q, sql)).code, sql).toBe(DENIED);
       }
@@ -239,7 +247,7 @@ describe('widening your own view by writing', () => {
     };
     const visible = async (q: Query) => {
       const out = new Map<string, Row>();
-      for (const table of tables.filter((t) => !['sibling_places', 'claim_holds'].includes(t))) for (const row of await q(readSql(table))) out.set(keyOf(table, row), row);
+      for (const table of tables.filter((t) => !CLOSED_TABLES.includes(t))) for (const row of await q(readSql(table))) out.set(keyOf(table, row), row);
       return out;
     };
     let went = 0;
@@ -919,7 +927,7 @@ describe('a relative the caller cannot see', () => {
       await db.admin('update person_identity set given = $2 where person_id = $1', [sibling, 'WORDS OF THE ADMIN']);
       const om = await db.as(db.user('v_om'), async (q) => {
         const rows: Row[] = [];
-        for (const table of tables.filter((t) => !['sibling_places', 'claim_holds'].includes(t))) rows.push(...(await q(readSql(table))));
+        for (const table of tables.filter((t) => !CLOSED_TABLES.includes(t))) rows.push(...(await q(readSql(table))));
         return JSON.stringify(rows);
       });
       expect(om.includes(sibling)).toBe(false);

@@ -141,6 +141,11 @@ export function expectedFor(data: TestTree, viewerId: string | null): Readable {
     sibling_places: 'denied',
     // Neither are the holds on profiles that may not be claimed yet.
     claim_holds: 'denied',
+    // Nor the invitations, the claims waiting for agreement and the requests: functions answer for them.
+    invitations: 'denied',
+    claim_attempts: 'denied',
+    requests: 'denied',
+    removed_people: 'denied',
     person_visibility: data.people
       .filter((p) => can(p, 'identity'))
       .flatMap((p) =>

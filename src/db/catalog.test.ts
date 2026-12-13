@@ -5,7 +5,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GROUP_TABLE, publicTables } from './expected';
-import { openDb, type Db } from './harness';
+import { CLOSED_TABLES, openDb, type Db } from './harness';
 
 let db: Db;
 beforeAll(async () => {
@@ -13,10 +13,14 @@ beforeAll(async () => {
 }, 120_000);
 
 /** The functions a browser may call. Everything else is refused. */
-const CALLABLE = ['add_relative', 'add_step_parent', 'ended_unions', 'set_sibling_order', 'set_union', 'set_visibility', 'sibling_order', 'start_family'];
+const CALLABLE = [
+  'add_relative', 'add_step_parent', 'answer_request', 'ask_to_add_relative', 'ask_to_change_union', 'cancel_claim', 'create_invitation', 'ended_unions',
+  'make_admin', 'my_claim', 'my_invitations', 'my_removed', 'my_requests', 'my_sent_requests', 'preview_invitation', 'redeem_invitation', 'remove_person',
+  'restore_person', 'set_sibling_order', 'set_union', 'set_visibility', 'sibling_order', 'start_family', 'step_down', 'withdraw_request',
+];
 
 /** Tables no browser may touch at all: they are read only through a function. */
-const CLOSED = ['claim_holds', 'sibling_places'];
+const CLOSED = CLOSED_TABLES;
 
 /** The helpers the table rules call on the viewer's behalf. Each answers only about the caller. */
 const RULE_HELPERS = ['can_write_identity', 'my_families', 'my_tree', 'visible_families', 'visible_people', 'visible_union_details', 'visible_unions', 'writable_people'];
@@ -38,7 +42,7 @@ describe('the access rules as the database records them', () => {
       `select c.relname, c.relkind, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')`,
     );
-    expect(rows.length).toBe(18);
+    expect(rows.length).toBe(22);
     expect(rows.filter((r) => r.relkind !== 'r' || !r.relrowsecurity)).toEqual([]);
     expect(Object.values(GROUP_TABLE).every((t) => rows.some((r) => r.relname === t))).toBe(true);
   });
@@ -74,6 +78,27 @@ describe('the access rules as the database records them', () => {
         `select public.set_sibling_order(parent_id => '${db.person('suresh')}', children => array['${db.person('arjun')}', '${db.person('aditi')}']::uuid[])`,
         `select * from public.sibling_places`,
         `select * from public.claim_holds`,
+        `select * from public.invitations`,
+        `select * from public.claim_attempts`,
+        `select * from public.requests`,
+        `select * from public.removed_people`,
+        `select public.remove_person(person_id => '${db.person('advik')}')`,
+        `select public.restore_person(person_id => '${db.person('advik')}')`,
+        `select * from public.my_removed()`,
+        `select public.create_invitation(profile_id => '${db.person('advik')}')`,
+        `select * from public.my_invitations()`,
+        `select * from public.preview_invitation(code => 'x')`,
+        `select * from public.redeem_invitation(code => 'x')`,
+        `select * from public.my_claim()`,
+        `select public.cancel_claim()`,
+        `select * from public.my_requests()`,
+        `select * from public.my_sent_requests()`,
+        `select public.answer_request(request_id => '${db.person('advik')}', accept => true)`,
+        `select public.withdraw_request(request_id => '${db.person('advik')}')`,
+        `select public.ask_to_add_relative(base_id => '${db.person('arjun')}', kind => 'child', given => 'Y')`,
+        `select public.ask_to_change_union(target_union => '${db.union('arjun', 'ishita')}', new_kind => 'married')`,
+        `select public.make_admin(family_id => '${db.family('sharma')}', person_id => '${db.person('aditi')}')`,
+        `select public.step_down(family_id => '${db.family('sharma')}')`,
         `select private.my_tree()`,
         `select private.visible_people('identity')`,
       ]) {
@@ -147,7 +172,7 @@ describe('the access rules as the database records them', () => {
     });
   });
 
-  it('lets a signed-in account call only the eight functions and the helpers the rules need', async () => {
+  it('lets a signed-in account call only the twenty-five functions and the helpers the rules need', async () => {
     const rows = await db.admin<{ schema: string; proname: string }>(
       `select n.nspname as schema, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'private') and has_function_privilege('authenticated', p.oid, 'execute') order by 1, 2`,

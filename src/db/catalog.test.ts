@@ -1,0 +1,139 @@
+/**
+ * The shape of the access rules themselves, read from the database's own catalogue:
+ * which role may do what to which table and function. These tests fail when a new
+ * table, view or function arrives without rules, so nothing slips in unprotected.
+ */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { GROUP_TABLE, publicRelations } from './expected';
+import { openDb, type Db } from './harness';
+
+let db: Db;
+beforeAll(async () => {
+  db = await openDb();
+}, 120_000);
+
+/** The functions a browser may call. Everything else is refused. */
+const CALLABLE = ['add_relative', 'add_step_parent', 'set_union', 'set_visibility', 'start_family'];
+
+/** The helpers the table rules call on the viewer's behalf. Each answers only about the caller. */
+const RULE_HELPERS = ['can_write_identity', 'my_families', 'my_tree', 'visible_families', 'visible_people', 'visible_union_details', 'visible_unions', 'writable_people'];
+
+/** The columns a signed-in account may change directly; everything else goes through a function. */
+const UPDATABLE: Record<string, string[]> = {
+  person_identity: ['death_date', 'deceased', 'gender', 'given', 'maiden_name', 'native_name', 'nickname', 'photo', 'surname'],
+  person_about: ['bio', 'city', 'occupation'],
+  person_heritage: ['gotra', 'kuldevta', 'nakshatra', 'native_village', 'rashi'],
+  person_birthday: ['birth_day', 'birth_month'],
+  person_personal: ['birth_year', 'blood_group'],
+  person_contact: ['email', 'facebook', 'instagram', 'linkedin', 'phone', 'whatsapp'],
+};
+
+describe('the access rules as the database records them', () => {
+  it('has row-level security on every table, and no views', async () => {
+    const rows = await db.admin<{ relname: string; relkind: string; relrowsecurity: boolean }>(
+      `select c.relname, c.relkind, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')`,
+    );
+    expect(rows.length).toBe(16);
+    expect(rows.filter((r) => r.relkind !== 'r' || !r.relrowsecurity)).toEqual([]);
+    expect(Object.values(GROUP_TABLE).every((t) => rows.some((r) => r.relname === t))).toBe(true);
+  });
+
+  it('gives a browser that is not signed in nothing at all', async () => {
+    const tables = await db.admin<{ relname: string; privs: string }>(
+      `select c.relname, string_agg(p, ',') as privs
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace,
+              unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        where n.nspname in ('public', 'private') and c.relkind in ('r', 'v', 'm')
+          and (has_table_privilege('anon', c.oid, p) or has_any_column_privilege('anon', c.oid, case when p in ('select', 'insert', 'update', 'references') then p else 'select' end))
+        group by 1`,
+    );
+    expect(tables).toEqual([]);
+    const functions = await db.admin(
+      `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('public', 'private') and has_function_privilege('anon', p.oid, 'execute')`,
+    );
+    expect(functions).toEqual([]);
+    expect(await db.admin(`select has_schema_privilege('anon', 'private', 'usage') as usage, has_schema_privilege('anon', 'private', 'create') as make, has_schema_privilege('anon', 'public', 'create') as make_public`)).toEqual([
+      { usage: false, make: false, make_public: false },
+    ]);
+    // And in practice: every function refuses it.
+    await db.asAnon(async (q) => {
+      for (const sql of [
+        `select public.start_family(family_name => 'X', given => 'Y')`,
+        `select public.add_relative(base_id => '${db.person('arjun')}', kind => 'child', given => 'Y')`,
+        `select public.add_step_parent(child_id => '${db.person('arjun')}', step_parent_id => '${db.person('aditi')}')`,
+        `select public.set_union(target_union => '${db.union('arjun', 'ishita')}', new_kind => 'married')`,
+        `select public.set_visibility(target_person => '${db.person('arjun')}', target_group => 'contact', new_level => 'linked')`,
+        `select private.my_tree()`,
+        `select private.visible_people('identity')`,
+      ]) {
+        expect((await db.refused(q, sql)).code, sql).toBe('42501');
+      }
+    });
+  });
+
+  it('lets a signed-in account read through the rules, change only details columns, and nothing more', async () => {
+    const tables = await publicRelations(db);
+    const rows = await db.admin<{ relname: string; privilege: string }>(
+      `select c.relname, p as privilege
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace,
+              unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        where n.nspname = 'public' and c.relkind = 'r' and has_table_privilege('authenticated', c.oid, p)
+        order by 1, 2`,
+    );
+    // Whole-table privileges: reading only.
+    expect(rows).toEqual(tables.map((relname) => ({ relname, privilege: 'select' })));
+
+    const columns = await db.admin<{ relname: string; attname: string; privilege: string }>(
+      `select c.relname, a.attname, p as privilege
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped,
+              unnest(array['insert', 'update', 'references']) p
+        where n.nspname = 'public' and c.relkind = 'r' and has_column_privilege('authenticated', c.oid, a.attnum, p)
+        order by 1, 2`,
+    );
+    const got: Record<string, string[]> = {};
+    for (const c of columns) {
+      expect(c.privilege, `${c.relname}.${c.attname}`).toBe('update');
+      (got[c.relname] ??= []).push(c.attname);
+    }
+    expect(got).toEqual(UPDATABLE);
+  });
+
+  it('lets a signed-in account call only the five functions and the helpers the rules need', async () => {
+    const rows = await db.admin<{ schema: string; proname: string }>(
+      `select n.nspname as schema, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('public', 'private') and has_function_privilege('authenticated', p.oid, 'execute') order by 1, 2`,
+    );
+    expect(rows.filter((r) => r.schema === 'public').map((r) => r.proname)).toEqual(CALLABLE);
+    expect(rows.filter((r) => r.schema === 'private').map((r) => r.proname)).toEqual(RULE_HELPERS);
+    // No helper takes a viewer: each works from the signed-in account alone.
+    const takesViewer = await db.admin(
+      `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'execute') and 'p_viewer' = any (coalesce(p.proargnames, '{}'))`,
+    );
+    expect(takesViewer).toEqual([]);
+  });
+
+  it('pins the search path of every function, so none can be tricked into using another table', async () => {
+    const rows = await db.admin<{ proname: string }>(
+      `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('public', 'private') and not coalesce(p.proconfig, '{}') @> array['search_path=""']`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('has a rule for every table a signed-in account can read', async () => {
+    const rows = await db.admin<{ relname: string; policies: number }>(
+      `select c.relname, (select count(*)::int from pg_policy pol where pol.polrelid = c.oid) as policies
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r'`,
+    );
+    expect(rows.filter((r) => r.policies === 0)).toEqual([]);
+    // Every rule is for signed-in accounts only; none names anon or everyone.
+    const roles = await db.admin<{ polname: string; roles: string[] }>(
+      `select pol.polname, array(select rolname::text from pg_roles where oid = any (pol.polroles)) as roles from pg_policy pol`,
+    );
+    expect(roles.filter((r) => JSON.stringify(r.roles) !== '["authenticated"]')).toEqual([]);
+  });
+});

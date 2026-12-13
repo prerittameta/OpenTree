@@ -11,11 +11,14 @@ import { GROUPS, NO_CLAIM_USER, openDb, type Db, type Row } from './harness';
 
 let db: Db;
 let tables: string[];
+/** The tables and functions a signed-in account may read from at all; the rest refuse outright. */
+let open: string[];
 let everyone: string[];
 
 beforeAll(async () => {
   db = await openDb();
   tables = await publicRelations(db);
+  open = tables.filter((t) => expectedFor(db.data, null)[t] !== 'denied');
   everyone = db.data.people.map((p) => p.id);
 }, 120_000);
 
@@ -114,13 +117,13 @@ describe('a locked card', () => {
       if (!hidden.length) continue;
       const raw: Record<string, Row[]> = {};
       await db.as(db.user(viewer), async (q) => {
-        for (const table of tables) raw[table] = await q(readSql(table));
+        for (const table of open) raw[table] = await q(readSql(table));
       });
       const everything = JSON.stringify(raw);
       for (const p of hidden) {
         locked++;
         const id = db.person(p.id);
-        const mentions = tables.filter((table) => raw[table].some((row) => Object.values(row).includes(id)));
+        const mentions = open.filter((table) => raw[table].some((row) => Object.values(row).includes(id)));
         // The card itself, the family rings around it, the lines to parents, children and partner,
         // and which sibling is the elder.
         expect(mentions.filter((t) => !['people', 'family_members', 'parent_links', 'unions', 'sibling_order'].includes(t)), `${viewer} looking at ${p.id}`).toEqual([]);
@@ -222,7 +225,8 @@ describe('someone outside the family', () => {
   it('reads nothing when signed in without a profile in any tree', async () => {
     const got = await db.as(NO_CLAIM_USER, (q) => readEverything(db, q, tables));
     expect(got).toEqual(expectedFor(db.data, null));
-    for (const table of tables) expect(got[table], table).toEqual([]);
+    for (const table of open) expect(got[table], table).toEqual([]);
+    expect(tables.filter((t) => !open.includes(t))).toEqual(['sibling_places']);
   });
 
   it('reads nothing of the Sharmas or the Mishras from an unrelated family', async () => {
@@ -230,7 +234,7 @@ describe('someone outside the family', () => {
     for (const viewer of ['v_om', 'k_raj', 'k_sam']) {
       const raw = await db.as(db.user(viewer), async (q) => {
         const out: Row[] = [];
-        for (const table of tables) out.push(...(await q(readSql(table))));
+        for (const table of open) out.push(...(await q(readSql(table))));
         return JSON.stringify(out);
       });
       for (const p of sample) {

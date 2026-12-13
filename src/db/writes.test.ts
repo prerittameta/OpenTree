@@ -152,6 +152,11 @@ describe('widening your own view by writing', () => {
           ['insert into person_contact (person_id) values ($1)', [prakash]],
           ['delete from person_contact', []],
           ['truncate person_visibility', []],
+          // Read or set the stored order of siblings directly.
+          ['select * from sibling_places', []],
+          ['insert into sibling_places (child_id, parent_id, place) values ($1, $2, 1)', [db.person('aditi'), db.person('suresh')]],
+          ['update sibling_places set place = 1', []],
+          ['delete from sibling_places', []],
         ];
         for (const [sql, params] of attempts) expect((await db.refused(q, sql, params)).code, sql).toBe(DENIED);
       });
@@ -172,6 +177,8 @@ describe('widening your own view by writing', () => {
         `select private.is_minor('${db.person('prakash')}')`,
         `select private.apart('${db.person('k_raj')}', '${db.person('k_sita')}')`,
         `select private.new_person('X', 'Y', 'o', false, null, null, null, array['${db.family('sharma')}'::uuid])`,
+        `select private.order_siblings_by_birth()`,
+        `select private.keep_no_statistics()`,
       ]) {
         expect((await db.refused(q, sql)).code, sql).toBe(DENIED);
       }
@@ -227,7 +234,7 @@ describe('widening your own view by writing', () => {
     };
     const visible = async (q: Query) => {
       const out = new Map<string, Row>();
-      for (const table of tables) for (const row of await q(readSql(table))) out.set(keyOf(table, row), row);
+      for (const table of tables.filter((t) => t !== 'sibling_places')) for (const row of await q(readSql(table))) out.set(keyOf(table, row), row);
       return out;
     };
     let went = 0;
@@ -250,6 +257,9 @@ describe('widening your own view by writing', () => {
         [callSql('set_union', { target_union: 1, new_kind: 2, new_ended_by: 3 }), [db.union('k_raj', 'k_sita'), 'married', 'death']],
         [callSql('set_union', { target_union: 1, new_kind: 2 }), [db.union('prakash', 'sunita'), 'partners']],
         [callSql('start_family', { family_name: 1, given: 2 }), ['Mine', 'Me']],
+        [callSql('set_sibling_order', { parent_id: 1, children: 2 }), [me, []]],
+        [callSql('set_sibling_order', { parent_id: 1, children: 2 }), [db.person('suresh'), [db.person('aditi'), db.person('arjun')]]],
+        [callSql('set_sibling_order', { parent_id: 1, children: 2 }), [victim, [db.person('shreya'), db.person('vikram')]]],
         ['update person_identity set deceased = true', []],
         ['update person_identity set deceased = false, death_date = null', []],
         ['update person_personal set birth_year = 2020', []],
@@ -567,6 +577,143 @@ describe('adding relatives', () => {
       // Savitri has no account here, so the admin of her family may record a partner for her.
       db.as(db.user('arjun'), async (q) => expect(await add(q, { base_id: db.person('savitri'), kind: 'partner', given: 'New' })).toMatch(/^[0-9a-f-]{36}$/)),
     );
+  });
+});
+
+describe('which sibling is the elder', () => {
+  const order = async (q: Query, parent: string) =>
+    (await q<{ child_id: string; birth_order: number | null }>('select child_id, birth_order from sibling_order() where parent_id = $1 order by birth_order nulls last, child_id', [db.person(parent)])).map(
+      (r) => `${db.nameOf(r.child_id)}:${r.birth_order}`,
+    );
+  const setOrder = (q: Query, parent: string, children: string[]) => call(q, 'set_sibling_order', { parent_id: db.person(parent), children: children.map((c) => db.person(c)) });
+  const refusedOrder = (q: Query, parent: string, children: string[]) => refusedCall(q, 'set_sibling_order', { parent_id: db.person(parent), children });
+
+  it('cannot be used to find a hidden date of birth by moving another date about', async () => {
+    const tree = structuredClone(db.data);
+    tree.people.find((p) => p.id === 'aditi')!.visibility = { contact: 'me', personal: 'me', birthday: 'me' };
+    await db.sandbox(async () => {
+      await db.setLevels(tree);
+      // Arjun cannot see his sister's year or birthday. He is the elder: born 1995, she 1999.
+      await db.as(db.user('arjun'), async (q) => {
+        expect(await reads(q, 'personal', 'aditi')).toBe(false);
+        expect(await reads(q, 'birthday', 'aditi')).toBe(false);
+        const before = await order(q, 'suresh');
+        expect(before).toEqual(['arjun:1', 'aditi:2']);
+        // Before, he could set his own year to 1997, 1998, 1999, 2000 and watch for the moment the order flips.
+        for (const year of [1900, 1997, 1998, 1999, 2000, 2026]) {
+          expect((await q('update person_personal set birth_year = $2 where person_id = $1 returning 1', [db.person('arjun'), year])).length).toBe(1);
+          for (const [month, day] of [[1, 1], [12, 20], [12, 31]]) {
+            await q('update person_birthday set birth_month = $2, birth_day = $3 where person_id = $1', [db.person('arjun'), month, day]);
+            expect(await order(q, 'suresh'), `${year}-${month}-${day}`).toEqual(before);
+            expect(await order(q, 'meena')).toEqual(before);
+          }
+        }
+      });
+      // An admin could add a made-up child with a chosen year and move that instead. The new child has no place at all.
+      await db.admin('delete from person_claims where person_id = any ($1::uuid[])', [[db.person('suresh'), db.person('arjun')]]);
+      await db.as(db.user('mahesh'), async (q) => {
+        expect(await reads(q, 'personal', 'aditi')).toBe(false);
+        expect((await refusedCall(q, 'add_relative', { base_id: db.person('suresh'), kind: 'child', given: 'Probe', deceased: true, birth_year: 1998 })).code).toBe(DENIED);
+      });
+      await db.admin('delete from person_claims where person_id = $1', [db.person('aditi')]);
+      await db.as(db.user('mahesh'), async (q) => {
+        const probe = String((await call(q, 'add_relative', { base_id: db.person('suresh'), kind: 'child', given: 'Probe', deceased: true, birth_year: 1998 }))[0].result);
+        const withProbe = await q<{ child_id: string; birth_order: number | null }>('select child_id, birth_order from sibling_order() where parent_id = $1', [db.person('suresh')]);
+        expect(withProbe.find((r) => r.child_id === probe)?.birth_order).toBe(null);
+        for (const year of [1990, 1996, 1999, 2005]) {
+          expect((await q('update person_personal set birth_year = $2 where person_id = $1 returning 1', [probe, year])).length).toBe(1);
+          const now = await q<{ child_id: string; birth_order: number | null }>('select child_id, birth_order from sibling_order() where parent_id = $1', [db.person('suresh')]);
+          expect(now.find((r) => r.child_id === probe)?.birth_order).toBe(null);
+          expect(now.filter((r) => r.child_id !== probe).map((r) => `${db.nameOf(r.child_id)}:${r.birth_order}`).sort()).toEqual(['aditi:2', 'arjun:1']);
+        }
+      });
+    });
+  });
+
+  it('is set by the parent or an admin of their family, and then shows to everyone who can see the cards', async () => {
+    await db.as(db.user('suresh'), async (q) => {
+      expect(await order(q, 'suresh')).toEqual(['arjun:1', 'aditi:2']);
+      await setOrder(q, 'suresh', ['aditi', 'arjun']);
+      expect(await order(q, 'suresh')).toEqual(['aditi:1', 'arjun:2']);
+      // Their mother's list is hers to set; the father's change does not touch it.
+      expect(await order(q, 'meena')).toEqual(['arjun:1', 'aditi:2']);
+      // The linked family and the rest of his own see the same.
+      expect(await db.as(db.user('prakash'), (q2) => order(q2, 'suresh'))).toEqual(['aditi:1', 'arjun:2']);
+      expect(await db.as(db.user('rohit'), (q2) => order(q2, 'suresh'))).toEqual(['aditi:1', 'arjun:2']);
+    });
+    await db.as(db.user('mahesh'), async (q) => {
+      await setOrder(q, 'dinesh', ['priya', 'rohit']);
+      expect(await order(q, 'dinesh')).toEqual(['priya:1', 'rohit:2']);
+    });
+  });
+
+  it('gives a newly added child a place only once someone sets one', async () => {
+    await db.as(db.user('megha'), async (q) => {
+      const me = db.person('megha');
+      const first = String((await call(q, 'add_relative', { base_id: me, kind: 'child', given: 'First', birth_year: 2025 }))[0].result);
+      const second = String((await call(q, 'add_relative', { base_id: me, kind: 'child', given: 'Second', birth_year: 2020 }))[0].result);
+      const read = async () => (await q<{ child_id: string; birth_order: number | null }>('select child_id, birth_order from sibling_order() where parent_id = $1', [me])).map((r) => `${r.child_id === first ? 'first' : 'second'}:${r.birth_order}`).sort();
+      expect(await read()).toEqual(['first:null', 'second:null']);
+      await call(q, 'set_sibling_order', { parent_id: me, children: [second, first] });
+      expect(await read()).toEqual(['first:2', 'second:1']);
+      await call(q, 'set_sibling_order', { parent_id: me, children: [first, second] });
+      expect(await read()).toEqual(['first:1', 'second:2']);
+    });
+  });
+
+  it('is refused to anyone who may not edit the parent, and needs each visible child exactly once', async () => {
+    const answers = new Set<string>();
+    // Aditi is one of the children, not the parent and not an admin. Prakash looks after another family.
+    for (const attacker of ['aditi', 'prakash', 'v_om']) {
+      await db.as(db.user(attacker), async (q) => {
+        const error = await refusedOrder(q, 'suresh', [db.person('aditi'), db.person('arjun')]);
+        expect(error.code, attacker).toBe(DENIED);
+        answers.add(error.message);
+        answers.add((await refusedCall(q, 'set_sibling_order', { parent_id: NOBODY, children: [] })).message);
+      });
+    }
+    await db.as(NO_CLAIM_USER, async (q) => answers.add((await refusedOrder(q, 'suresh', [db.person('aditi'), db.person('arjun')])).message));
+    expect([...answers]).toEqual(['You are not allowed to do this.']);
+
+    await db.as(db.user('suresh'), async (q) => {
+      const bad = [
+        [db.person('arjun')],
+        [db.person('arjun'), db.person('arjun')],
+        [db.person('arjun'), db.person('aditi'), db.person('kabir')],
+        [db.person('arjun'), db.person('v_om')],
+        [db.person('arjun'), NOBODY],
+        [db.person('arjun'), null],
+      ];
+      const messages = new Set<string>();
+      for (const children of bad) {
+        const error = await refusedCall(q, 'set_sibling_order', { parent_id: db.person('suresh'), children });
+        expect(error.code, JSON.stringify(children)).toBe(BAD_REQUEST);
+        messages.add(error.message);
+      }
+      expect(messages.size).toBe(1);
+      expect(await order(q, 'suresh')).toEqual(['arjun:1', 'aditi:2']);
+    });
+  });
+
+  it('leaves a child the caller cannot see where it is, and does not give it away', async () => {
+    await db.sandbox(async () => {
+      // A child of Mahesh who is in no family space: his father sees them, the admin of his family does not.
+      const [hidden] = await db.admin<{ id: string }>('insert into people default values returning id');
+      await db.admin('insert into parent_links (child_id, parent_id) values ($1, $2)', [hidden.id, db.person('mahesh')]);
+      await db.admin('insert into sibling_places (child_id, parent_id, place) values ($1, $2, 2)', [hidden.id, db.person('mahesh')]);
+      await db.admin('update sibling_places set place = 3 where child_id = $1 and parent_id = $2', [db.person('neha'), db.person('mahesh')]);
+      await db.as(db.user('arjun'), async (q) => {
+        expect(await order(q, 'mahesh')).toEqual(['rajesh:1', 'neha:2']);
+        const withHidden = await refusedCall(q, 'set_sibling_order', { parent_id: db.person('mahesh'), children: [db.person('neha'), db.person('rajesh'), hidden.id] });
+        const withNobody = await refusedCall(q, 'set_sibling_order', { parent_id: db.person('mahesh'), children: [db.person('neha'), db.person('rajesh'), NOBODY] });
+        expect([withHidden.code, withHidden.message]).toEqual([withNobody.code, withNobody.message]);
+        await setOrder(q, 'mahesh', ['neha', 'rajesh']);
+        expect(await order(q, 'mahesh')).toEqual(['neha:1', 'rajesh:2']);
+      });
+      // The father sees all three; the hidden child kept the middle place it had.
+      expect(await db.as(db.user('mahesh'), (q) => q('select birth_order from sibling_order() where child_id = $1', [hidden.id]))).toEqual([{ birth_order: 2 }]);
+      expect((await db.admin('select place from sibling_places where child_id = $1', [hidden.id]))[0].place).toBe(2);
+    });
   });
 });
 

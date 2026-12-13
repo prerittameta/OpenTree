@@ -357,6 +357,8 @@ export async function openDb(): Promise<Db> {
     await run('insert into person_claims (person_id, user_id) values ($1, $2)', [db.person(p.id), db.user(p.id)]);
   }
   await db.setLevels(data);
+  // A tree loaded in bulk gets its sibling order from the dates of birth, once, by the project owner.
+  await run('select private.order_siblings_by_birth()');
 
   return db;
 }

@@ -13,7 +13,10 @@ beforeAll(async () => {
 }, 120_000);
 
 /** The functions a browser may call. Everything else is refused. */
-const CALLABLE = ['add_relative', 'add_step_parent', 'ended_unions', 'set_union', 'set_visibility', 'sibling_order', 'start_family'];
+const CALLABLE = ['add_relative', 'add_step_parent', 'ended_unions', 'set_sibling_order', 'set_union', 'set_visibility', 'sibling_order', 'start_family'];
+
+/** Tables no browser may touch at all: they are read only through a function. */
+const CLOSED = ['sibling_places'];
 
 /** The helpers the table rules call on the viewer's behalf. Each answers only about the caller. */
 const RULE_HELPERS = ['can_write_identity', 'my_families', 'my_tree', 'visible_families', 'visible_people', 'visible_union_details', 'visible_unions', 'writable_people'];
@@ -35,7 +38,7 @@ describe('the access rules as the database records them', () => {
       `select c.relname, c.relkind, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')`,
     );
-    expect(rows.length).toBe(16);
+    expect(rows.length).toBe(17);
     expect(rows.filter((r) => r.relkind !== 'r' || !r.relrowsecurity)).toEqual([]);
     expect(Object.values(GROUP_TABLE).every((t) => rows.some((r) => r.relname === t))).toBe(true);
   });
@@ -68,6 +71,8 @@ describe('the access rules as the database records them', () => {
         `select public.set_visibility(target_person => '${db.person('arjun')}', target_group => 'contact', new_level => 'linked')`,
         `select * from public.sibling_order()`,
         `select * from public.ended_unions()`,
+        `select public.set_sibling_order(parent_id => '${db.person('suresh')}', children => array['${db.person('arjun')}', '${db.person('aditi')}']::uuid[])`,
+        `select * from public.sibling_places`,
         `select private.my_tree()`,
         `select private.visible_people('identity')`,
       ]) {
@@ -85,8 +90,9 @@ describe('the access rules as the database records them', () => {
         where n.nspname = 'public' and c.relkind = 'r' and has_table_privilege('authenticated', c.oid, p)
         order by 1, 2`,
     );
-    // Whole-table privileges: reading only.
-    expect(rows).toEqual(tables.map((relname) => ({ relname, privilege: 'select' })));
+    // Whole-table privileges: reading only, and not even that for the closed tables.
+    expect(rows).toEqual(tables.filter((t) => !CLOSED.includes(t)).map((relname) => ({ relname, privilege: 'select' })));
+    expect(tables).toEqual(expect.arrayContaining(CLOSED));
 
     const columns = await db.admin<{ relname: string; attname: string; privilege: string }>(
       `select c.relname, a.attname, p as privilege
@@ -104,7 +110,7 @@ describe('the access rules as the database records them', () => {
     expect(got).toEqual(UPDATABLE);
   });
 
-  it('lets a signed-in account call only the seven functions and the helpers the rules need', async () => {
+  it('lets a signed-in account call only the eight functions and the helpers the rules need', async () => {
     const rows = await db.admin<{ schema: string; proname: string }>(
       `select n.nspname as schema, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'private') and has_function_privilege('authenticated', p.oid, 'execute') order by 1, 2`,
@@ -172,7 +178,7 @@ describe('the access rules as the database records them', () => {
       `select c.relname, (select count(*)::int from pg_policy pol where pol.polrelid = c.oid) as policies
          from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r'`,
     );
-    expect(rows.filter((r) => r.policies === 0)).toEqual([]);
+    expect(rows.filter((r) => r.policies === 0).map((r) => r.relname)).toEqual(CLOSED);
     // Every rule is for signed-in accounts only; none names anon or everyone.
     const roles = await db.admin<{ polname: string; roles: string[] }>(
       `select pol.polname, array(select rolname::text from pg_roles where oid = any (pol.polroles)) as roles from pg_policy pol`,

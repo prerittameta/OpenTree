@@ -2,7 +2,7 @@
 
 Phase 1 moves the family tree from one browser to a server. This page explains, in plain words, what the server stores and how it makes sure a relative reads only what they are allowed to.
 
-The server is [Supabase](https://supabase.com), which is a Postgres database with sign-in in front of it. Everything described here is in the files under `supabase/migrations/`: the first holds the tables and rules, the second two decisions made afterwards. Nothing in the app uses it yet: sign-in screens, loading the tree from the server and invitations come in later slices.
+The server is [Supabase](https://supabase.com), which is a Postgres database with sign-in in front of it. Everything described here is in the files under `supabase/migrations/`: the first holds the tables and rules, the second two decisions made afterwards, and the third makes the order of siblings a stored fact. Nothing in the app uses it yet: sign-in screens, loading the tree from the server and invitations come in later slices.
 
 ## The idea in one paragraph
 
@@ -34,6 +34,7 @@ How near you stand to another person decides what you see of them, exactly as in
 | `family_admins` | The members who look after a family |
 | `family_links` | Pairs of families that have agreed to link |
 | `parent_links` | Who is whose parent, marked as by birth or as a step-parent |
+| `sibling_places` | The place of each child among a parent's children. No browser reads it directly; `sibling_order` turns it into first, second, third |
 | `unions` | Couples: only the fact that two people are one |
 | `union_details` | What else is known about a couple: married or not, the order among each partner's couples, the dates, and whether and how it ended |
 | `person_claims` | Which account has claimed which person |
@@ -68,7 +69,7 @@ Three more things follow the app:
 - **Name and photo are never narrower than the family.** A family always knows who its own members are.
 - **A locked card stays locked.** When you may not see someone's name, you get none of their other groups either, even one they set wider. This is what the app's screens do, and it is slightly stricter than `canSee` in `privacy.ts` read on its own.
 - **A locked card gives away only what is needed to place and name it.** For someone in your tree whose name you may not see, you receive: that they exist, their gender, which of the families you can see they belong to, the lines to their parents by birth, children and partner, and which of two siblings is the elder. That is what lets the app say "niece" or "elder uncle" on a locked card. Not their name, photo, age, year of birth, whether they have passed away, or anything else.
-- **Which sibling is the elder is an order, not a date.** For each parent, the children you can see are numbered eldest first. Children you cannot see are left out before numbering, so a gap cannot give one away.
+- **Which sibling is the elder is an order, not a date, and it is stored on its own.** For each parent, the children you can see are numbered eldest first. Children you cannot see are left out before numbering, so a gap cannot give one away. The order is set on purpose and nothing recalculates it when a date of birth changes. If it were worked out from the dates each time, someone who may change one child's date could move it about, watch the order, and find a brother's or sister's hidden date.
 
 The rules are worked out once per request, starting from you: first everyone in your tree and how near each stands, then who shows each group. Each table then only checks whether a row's person is on that list.
 
@@ -120,7 +121,7 @@ Details are changed in place, a group at a time:
 - Nobody changes a group they cannot see.
 - The day and month of birth can be changed only by someone who can also see the year. Together they decide who counts as under 18, and so who sees a child's name.
 
-Everything else that changes the tree goes through five functions, each of which checks the caller first:
+Everything else that changes the tree goes through six functions, each of which checks the caller first:
 
 | Function | What it does | Who may |
 | --- | --- | --- |
@@ -129,6 +130,9 @@ Everything else that changes the tree goes through five functions, each of which
 | `add_step_parent` | Records that someone already in the tree is a child's step-parent | Whoever may act for both the child and the step-parent |
 | `set_union` | Changes a couple's details, including recording that it ended | Whoever can read the details and may act for both partners |
 | `set_visibility` | Chooses who can see one group | The person themselves. For a profile with no account, whoever may edit it, for groups they can see |
+| `set_sibling_order` | Says in which order a person's children were born, eldest first | Whoever may edit that person's profile: the parent themselves, or an admin of their family |
+
+A relative added through `add_relative` has no place among their siblings until someone sets one. Until then the app can say "brother" but not "elder brother".
 
 Gender is changed on the card itself, by whoever may change the name.
 
@@ -181,7 +185,7 @@ The project owner can still do all of these with the secret key, which never goe
 
 The tests also loosen a rule on purpose and check that the comparison notices.
 
-An independent review tried to break the rules from the SQL alone, in three rounds. What it found is fixed and each fix has a test: made-up relatives of people with accounts, a child's age inferred or changed through the birthday, a new profile placed in a family the caller has no part in or in no family at all, and row-count estimates that gave away values in rows the asker could not read. The last is why the tables keep no statistics about their contents, and why a later migration that adds a table or column must end with `select private.keep_no_statistics();`.
+An independent review tried to break the rules from the SQL alone, in three rounds on the first migration and one on the second. On the second it found that an order worked out from dates of birth lets someone who may change one sibling's date find another's hidden date; the third migration stores the order instead. What it found is fixed and each fix has a test: made-up relatives of people with accounts, a child's age inferred or changed through the birthday, a new profile placed in a family the caller has no part in or in no family at all, and row-count estimates that gave away values in rows the asker could not read. The last is why the tables keep no statistics about their contents, and why a later migration that adds a table or column must end with `select private.keep_no_statistics();`.
 
 The same tests pass on Postgres 16, 17 and 19.
 
@@ -199,7 +203,9 @@ npx --yes supabase@3.6.0 db push --remote="$SUPABASE_DB_URL" --yes
 
 The hosted project is "OpenTree" in Mumbai (`ap-south-1`), at `https://msvyqbyhxywtepamntus.supabase.co`. Its publishable key, which is meant to be public, is in `scripts/check-hosted.mjs`. Mumbai is the nearest region for relatives in India: a first request from Delhi takes about 0.1 seconds.
 
-Both migrations were applied to it on 13 December 2026. Afterwards `node scripts/check-hosted.mjs` passed: all 16 tables are there, and every read, every write and all seven function calls from a browser that is not signed in were refused. What a signed-in relative can read has only been checked in the tests so far, since the app has no sign-in yet.
+The first two migrations were applied to it on 13 December 2026. Afterwards `node scripts/check-hosted.mjs` passed: all 16 tables were there, and every read, every write and all seven function calls from a browser that is not signed in were refused. What a signed-in relative can read has only been checked in the tests so far, since the app has no sign-in yet.
+
+The third migration, `20261213220000_sibling_order_is_stored.sql`, has not been applied yet. Until it is, the check reports one table missing.
 
 An earlier project in Sydney (`ap-southeast-2`) received the first migration on 13 December 2026 and passed the same check: all 16 tables were there, and every read, write and function call from a browser that is not signed in was refused. It was about three times slower from Delhi and has been replaced; nothing in this repository points at it any more.
 
@@ -246,8 +252,12 @@ Where the project had no rule, the stricter choice was made. Each of these is a 
 6. **Step-parents are not close family.** A step-parent and a step-child see of each other what the family sees. Should they count as close?
 7. **The day someone turns 18** is taken from the server's clock, which runs on UTC, not the viewer's device.
 
+5b. **What the order of siblings gives away.** It is visible by decision. Its cost: someone who can see one sibling's year of birth knows each other sibling was born before or after it.
+
 **Writing**
 
+7a. **Who may set the order of siblings.** Whoever may edit the parent's profile: the parent, or an admin of their family. Should brothers and sisters be able to set it for themselves?
+7b. **A newly added relative has no place among their siblings** until someone sets one. The app will need to ask, or set it from the dates the person adding can see.
 8. **Who may record a marriage.** Only together with a new person, and only by the person marrying, or by someone acting for a profile with no account. Two people already in the tree cannot be joined from the app, and two people who both have accounts cannot change or end their marriage from the app, until there is a way for both to agree. Should one partner alone be enough to record that a marriage ended?
 9. **A recorded divorce or separation cannot be undone** from the app, because undoing it would make the two close family again. Only the project owner can correct a mistake.
 10. **Nobody with an account is given a relative behind their back** (see above), and that includes brothers and sisters. The cost is real: a child's second parent cannot be named if that parent has an account; a parent cannot add a second child once the first has an account; and a sibling cannot be added once a parent or another sibling has an account. Is waiting for invitations acceptable, or should, say, a parent be able to add their own children without asking the children they already have?

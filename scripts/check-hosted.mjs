@@ -27,6 +27,7 @@ const sampleArgs = {
   add_step_parent: { child_id: someone, step_parent_id: someone },
   set_union: { target_union: someone, new_kind: 'married' },
   set_visibility: { target_person: someone, target_group: 'contact', new_level: 'linked' },
+  set_sibling_order: { parent_id: someone, children: [someone] },
 };
 
 let leaks = 0;

@@ -137,6 +137,8 @@ export function expectedFor(data: TestTree, viewerId: string | null): Readable {
       order: Object.fromEntries(pair(u.a, u.b).map((id) => [id, orders.get(`${u.id}:${id}`)])),
     })),
     person_claims: viewerId ? [{ person_id: viewerId }] : [],
+    // The stored places are never read directly: a gap between two would give away a hidden sibling.
+    sibling_places: 'denied',
     person_visibility: data.people
       .filter((p) => can(p, 'identity'))
       .flatMap((p) =>

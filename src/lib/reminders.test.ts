@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { upcomingReminders, type Reminder, type ReminderPerson, type ReminderUnion, type RemindersInput } from './reminders';
+import { tithiLabel, upcomingReminders, type Reminder, type ReminderPerson, type ReminderUnion, type RemindersInput, type Tithi } from './reminders';
 
 function ask(partial: Partial<RemindersInput> & Pick<RemindersInput, 'from' | 'to'>): Reminder[] {
   return upcomingReminders({ people: [], unions: [], ...partial });
@@ -289,6 +289,95 @@ describe('marriages', () => {
 
   it('skips a marriage whose partner is not in the list', () => {
     expect(ask({ people: [husband], unions: [marriage()], from: '2026-02-10', to: '2026-02-10' })).toEqual([]);
+  });
+});
+
+describe('a death anniversary on its tithi', () => {
+  const chaitra: Tithi = { month: 'Chaitra', paksha: 'shukla', index: 2 };
+  const nani: ReminderPerson = {
+    id: 'nani',
+    name: 'Nani',
+    relation: 'नानी / Grandmother',
+    death: { year: 2016, month: 2, day: 29, tithi: chaitra },
+  };
+
+  it('reminds on the supplied dates, including across a year boundary, and names the tithi', () => {
+    const found = ask({
+      people: [nani],
+      from: '2026-12-01',
+      to: '2027-01-31',
+      tithiDates: [{ tithi: { month: ' chaitra ', paksha: 'shukla', index: 2 }, dates: ['2026-12-20', '2027-01-18', '2027-02-16'] }],
+    });
+    expect(tithiLabel(chaitra)).toBe('Chaitra, shukla paksha, dvitiya');
+    expect(found).toEqual([
+      {
+        date: '2026-12-20',
+        kind: 'death',
+        people: [{ id: 'nani', name: 'Nani', relation: 'नानी / Grandmother' }],
+        years: 10,
+        tithi: 'Chaitra, shukla paksha, dvitiya',
+      },
+      {
+        date: '2027-01-18',
+        kind: 'death',
+        people: [{ id: 'nani', name: 'Nani', relation: 'नानी / Grandmother' }],
+        years: 11,
+        tithi: 'Chaitra, shukla paksha, dvitiya',
+      },
+    ]);
+  });
+
+  it('does not also remind on the calendar anniversary when a tithi is known', () => {
+    const found = ask({
+      people: [nani],
+      from: '2026-02-01',
+      to: '2026-03-10',
+      tithiDates: [{ tithi: chaitra, dates: ['2026-03-10'] }],
+    });
+    expect(found.map((item) => item.date)).toEqual(['2026-03-10']);
+    expect(found[0].tithi).toBe('Chaitra, shukla paksha, dvitiya');
+  });
+
+  it('keeps the calendar anniversary when no tithi was recorded', () => {
+    const found = ask({
+      people: [{ ...nani, death: { year: 2016, month: 2, day: 29 } }],
+      from: '2026-03-01',
+      to: '2026-03-01',
+      tithiDates: [{ tithi: chaitra, dates: ['2026-03-10'] }],
+    });
+    expect(found).toMatchObject([{ date: '2026-03-01', kind: 'death', years: 10 }]);
+    expect(found[0].tithi).toBeUndefined();
+  });
+
+  it('treats a hidden tithi as absent, so the calendar day is used', () => {
+    const found = ask({
+      people: [{ ...nani, death: { year: 2016, month: 2, day: 29 } }],
+      from: '2027-03-01',
+      to: '2027-03-01',
+    });
+    expect(found).toMatchObject([{ date: '2027-03-01', years: 11 }]);
+    expect(found[0].tithi).toBeUndefined();
+  });
+
+  it('leaves 29 February on 1 March when there is no tithi', () => {
+    const found = ask({
+      people: [{ id: 'leap', name: 'Kabir', death: { year: 2016, month: 2, day: 29 } }],
+      from: '2026-03-01',
+      to: '2026-03-01',
+    });
+    expect(found).toMatchObject([{ date: '2026-03-01', kind: 'death', years: 10 }]);
+  });
+
+  it('omits the number of years when the year of the death is hidden', () => {
+    const found = ask({
+      people: [{ ...nani, death: { month: 2, day: 29, tithi: chaitra } }],
+      from: '2026-12-20',
+      to: '2026-12-20',
+      tithiDates: [{ tithi: chaitra, dates: ['2026-12-20'] }],
+    });
+    expect(found).toHaveLength(1);
+    expect(found[0].years).toBeUndefined();
+    expect(found[0].tithi).toBe('Chaitra, shukla paksha, dvitiya');
   });
 });
 

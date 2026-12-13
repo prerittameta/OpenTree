@@ -234,6 +234,9 @@ The project owner decided these on 13 December 2026. The second migration, `2026
 1. **Gender and the order of brothers and sisters are visible to anyone who can see the card at all**, locked or not, so that relation names (niece, nephew, ताऊ, चाचा) stay correct. The order is elder or younger among siblings, not the year of birth, which stays with *Age and blood group*.
 2. **Someone who shares a family space with both partners can see that a marriage ended, but not how.** How it ended, by divorce or separation, stays visible only to the two partners and the people both chose, that is, those both let see their *Age and blood group*.
 
+3. **Only a parent or one of the siblings may set the order of siblings. A family admin may not.** The parent and the children are close family to every one of the children, so they see them all; an admin may not see every child.
+4. **A new profile is put on hold** when it is added next to someone who has an account and whom the person adding cannot see. It cannot be claimed until that person agrees.
+
 Confirmed with them:
 
 - "Shares a family space with both partners" means one family space that the viewer and both partners all belong to.
@@ -259,7 +262,7 @@ Where the project had no rule, the stricter choice was made. Each of these is a 
 
 **Writing**
 
-7a. **Who may set the order of siblings.** The parent, or one of the children. An admin cannot, because they may not see every child and could move the ones they see past the ones they do not. So for a generation where nobody has an account, only the project owner can set the order for now. Is that acceptable?
+7a. *Decided, see above.* Who may set the order of siblings. What remains: for a generation where nobody has an account, only the project owner can set the order for now.
 7b. **A newly added relative has no place among their siblings** until someone sets one. The app will need to ask, or set it from the dates the person adding can see.
 8. **Who may record a marriage.** Only together with a new person, and only by the person marrying, or by someone acting for a profile with no account. Two people already in the tree cannot be joined from the app, and two people who both have accounts cannot change or end their marriage from the app, until there is a way for both to agree. Should one partner alone be enough to record that a marriage ended?
 9. **A recorded divorce or separation cannot be undone** from the app, because undoing it would make the two close family again. Only the project owner can correct a mistake.

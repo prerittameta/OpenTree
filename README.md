@@ -35,6 +35,7 @@ Neither needs a network or a secret.
 - **Privacy.** Each group of details has its own audience: only me, close family, my family, or linked families. The server sends your browser only what you may see; the rest shows as a locked card or a note. "See the tree as" shows what another relative would see, out of the part of the tree that you can see.
 - **Editing.** Add a parent, partner, sibling or child, add a photo, change any detail. A person edits their own profile, parents edit a child's, and family admins edit their family's. The server checks every change, and the app says so when it refuses one.
 - **Light and dark.** The menu offers Light, Dark and Match the device. The app opens in Light and remembers the choice on the device.
+- **Invitations and requests.** A profile with no account is claimed with a code that works once and lasts 7 days. Close relatives who already have accounts are asked to agree, and a claim nobody finishes answering ends after 28 days. The menu lists requests to answer and requests sent, invitations, family admins and people removed, who can be brought back.
 - **Your own tree.** An account that is in no tree yet can start one. "Save a copy to this device" downloads the part of the tree you can see as a JSON file.
 
 ## How it is built

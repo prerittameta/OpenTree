@@ -44,6 +44,7 @@ const accounts = [
 ];
 
 let failed = false;
+let stopped = false;
 const check = (ok, text) => {
   console.log(`${ok ? 'OK  ' : 'FAIL'}  ${text}`);
   if (!ok) failed = true;
@@ -205,7 +206,8 @@ try {
   if (people !== null) console.log(`  People in the project: ${people}`);
 } catch (error) {
   failed = true;
-  console.error(`\nStopped: ${error.message}`);
+  stopped = true;
+  console.log(`\nStopped before the checks were done: ${error.message}`);
 } finally {
   if (undo.length) {
     console.log('\nA change that should have been refused went through. Undoing it as the owner.');
@@ -219,5 +221,5 @@ try {
   await removeAccounts();
 }
 
-console.log(failed ? '\nNOT PASSED. See the lines marked FAIL above.' : '\nPASSED. The two accounts got what the rules say, and nothing more.');
+console.log(!failed ? '\nPASSED. The two accounts got what the rules say, and nothing more.' : stopped ? '\nNOT PASSED. It stopped before the checks were done; see "Stopped" above.' : '\nNOT PASSED. See the lines marked FAIL above.');
 process.exit(failed ? 1 : 0);

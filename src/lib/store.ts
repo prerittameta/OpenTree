@@ -41,6 +41,23 @@ export function saveData(data: TreeData): boolean {
   }
 }
 
+/** The tree the prototype kept in this browser before there was sign-in, as it was stored, if it is still here. */
+export function keptTree(storage: Pick<Storage, 'getItem'> = localStorage): string | null {
+  try {
+    return storage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function forgetKeptTree(storage: Pick<Storage, 'removeItem'> = localStorage): void {
+  try {
+    storage.removeItem(KEY);
+  } catch {
+    // A browser that blocks storage holds no tree to forget.
+  }
+}
+
 export function newId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -65,6 +82,9 @@ export interface NewRelative {
   gender: Gender;
   /** For a child: the other parent, when there is one. */
   otherParentId?: string;
+  /** YYYY, YYYY-MM or YYYY-MM-DD. */
+  birthDate?: string;
+  deceased?: boolean;
 }
 
 /** Adds a relative of `baseId`. Returns the new data and the new person's id, or null when it cannot be done. */

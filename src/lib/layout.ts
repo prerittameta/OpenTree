@@ -1,5 +1,5 @@
 import type { TreeData } from '../types';
-import { dateValue, pairKey, parentKey, type Graph } from './graph';
+import { dateValue, elderOf, pairKey, parentKey, type Graph } from './graph';
 
 export const CARD_W = 148;
 export const CARD_H = 172;
@@ -76,6 +76,8 @@ function blockWidth(b: Block) {
 export function computeLayout(data: TreeData, g: Graph): Layout {
   const ids = data.people.map((p) => p.id);
   const birth = (id: string) => dateValue(g.byId.get(id)?.birthDate) ?? Infinity;
+  // Eldest first. A tree from the server gives the order of siblings; otherwise the dates of birth do.
+  const age = (x: string, y: string) => -elderOf(g.byId.get(x), g.byId.get(y)) || (birth(x) === birth(y) ? 0 : birth(x) < birth(y) ? -1 : 1);
 
   // 1. Blocks: everyone connected through marriages.
   const blockOf = new Map<string, Block>();
@@ -217,7 +219,7 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
       const ps = g.parents.get(kid.anchor!)!.map((p) => b.order.indexOf(p));
       return ps.reduce((s, i) => s + i, 0) / ps.length;
     };
-    b.kids.sort((x, y) => slot(x) - slot(y) || pull(x) - pull(y) || birth(x.anchor!) - birth(y.anchor!));
+    b.kids.sort((x, y) => slot(x) - slot(y) || pull(x) - pull(y) || age(x.anchor!, y.anchor!));
   }
 
   // 6. Widths bottom-up, positions top-down.

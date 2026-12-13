@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Lang, Person, TreeData } from '../types';
+import type { Account } from '../lib/backend';
 import { fullName, type Graph } from '../lib/graph';
 import { canSee } from '../lib/privacy';
 import { THEME_LABEL, THEME_SETTINGS, ringColors, type ThemeSetting } from '../lib/theme';
@@ -13,15 +14,17 @@ interface Props {
   lang: Lang;
   theme: ThemeSetting;
   comparing: boolean;
+  /** Who is signed in. */
+  account: Account;
   onSelect(id: string): void;
   onViewAs(id: string): void;
   onCompare(): void;
   onLang(lang: Lang): void;
   onTheme(theme: ThemeSetting): void;
   onExport(): void;
-  onImport(file: File): void;
-  onReset(): void;
-  onNew(): void;
+  onSignOut(): void;
+  /** Set while this browser still holds the tree the prototype kept before there was sign-in. */
+  kept?: { onSave(): void; onRemove(): void };
 }
 
 function matches(p: Person, query: string) {
@@ -65,7 +68,6 @@ export function TopBar(props: Props) {
   const { data, graph, viewerId, lang } = props;
   const [query, setQuery] = useState('');
   const [whoQuery, setWhoQuery] = useState('');
-  const fileInput = useRef<HTMLInputElement>(null);
 
   const viewer = graph.byId.get(viewerId)!;
   const colorsOf = (p: Person) => ringColors(p, data.families);
@@ -137,11 +139,11 @@ export function TopBar(props: Props) {
         {(close) => (
           <>
             <p className="sheet-title">See the tree as</p>
-            <p className="sheet-note">Each relative sees only what others have shared with them. Pick someone to check what they would see.</p>
+            <p className="sheet-note">Each relative sees only what others have shared with them. Pick someone for a preview of what they would see. It is worked out here, from the part of the tree that you can see.</p>
             <input className="sheet-search" type="search" value={whoQuery} placeholder="Type a name" aria-label="Filter people" onChange={(e) => setWhoQuery(e.target.value)} />
             <ul className="sheet-list">
               {data.people
-                .filter((p) => !whoQuery.trim() || matches(p, whoQuery))
+                .filter((p) => canSee(data, graph, data.meId, p, 'identity') && (!whoQuery.trim() || matches(p, whoQuery)))
                 .sort((a, b) => (a.id === data.meId ? -1 : b.id === data.meId ? 1 : fullName(a).localeCompare(fullName(b))))
                 .map((p) => (
                   <li key={p.id}>
@@ -194,34 +196,34 @@ export function TopBar(props: Props) {
                   Save a copy to this device
                 </button>
               </li>
+            </ul>
+            <p className="sheet-note">The copy holds the part of the tree you can see.</p>
+            {props.kept && (
+              <>
+                <p className="sheet-note">This browser still holds a tree from before signing in was needed. It stays here, readable by anyone who uses this browser, until you remove it.</p>
+                <ul className="sheet-list">
+                  <li>
+                    <button type="button" onClick={() => { props.kept?.onSave(); close(); }}>
+                      Save that tree to this device
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" onClick={() => { props.kept?.onRemove(); close(); }}>
+                      Remove that tree from this browser
+                    </button>
+                  </li>
+                </ul>
+              </>
+            )}
+            <p className="sheet-title">Your account</p>
+            <p className="sheet-note sheet-account">Signed in as {props.account.email}</p>
+            <ul className="sheet-list">
               <li>
-                <button type="button" onClick={() => fileInput.current?.click()}>
-                  Open a saved copy
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => { props.onNew(); close(); }}>
-                  Start my own tree
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => { props.onReset(); close(); }}>
-                  Bring back the sample family
+                <button type="button" onClick={() => { props.onSignOut(); close(); }}>
+                  Sign out
                 </button>
               </li>
             </ul>
-            <input
-              ref={fileInput}
-              type="file"
-              accept="application/json,.json"
-              hidden
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (file) props.onImport(file);
-                close();
-              }}
-            />
           </>
         )}
       </Popover>

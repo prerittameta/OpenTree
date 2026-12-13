@@ -77,6 +77,12 @@ export function closeness(data: TreeData, g: Graph, viewerId: string, personId: 
 }
 
 export function canSee(data: TreeData, g: Graph, viewerId: string, person: Person, group: FieldGroup): boolean {
+  // A tree from the server holds only what the signed-in person may see. The server
+  // decided that, so it is not worked out again here, and nothing it withheld can be shown.
+  if (person.seen) {
+    if (!person.seen.includes(group)) return false;
+    if (viewerId === data.meId) return true;
+  }
   return CLOSENESS_RANK[closeness(data, g, viewerId, person.id)] <= LEVEL_RANK[levelFor(person, group)];
 }
 

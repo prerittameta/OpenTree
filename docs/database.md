@@ -114,19 +114,30 @@ Details are changed in place, a group at a time:
 - A parent by birth edits a child under 18.
 - A family admin edits the profiles in their family.
 - Nobody changes a group they cannot see.
+- The day and month of birth can be changed only by someone who can also see the year. Together they decide who counts as under 18, and so who sees a child's name.
 
 Everything else goes through five functions, each of which checks the caller first:
 
 | Function | What it does | Who may |
 | --- | --- | --- |
 | `start_family` | Starts a new tree with the caller as its first member and admin | An account that has not claimed anyone, once |
-| `add_relative` | Adds a new parent, sibling or child of someone | Whoever may edit that person's profile |
-| `add_relative` (partner) | Adds a new husband, wife or partner of someone | That person; or, if they have no account, whoever may edit their profile |
-| `add_step_parent` | Records that someone already in the tree is a child's step-parent | Whoever may edit the child and may also act for the step-parent |
+| `add_relative` | Adds a new parent, partner, sibling or child of someone | Whoever may act for everyone who gains a relative by it (see below) |
+| `add_step_parent` | Records that someone already in the tree is a child's step-parent | Whoever may act for both the child and the step-parent |
 | `set_union` | Changes a couple's details, including recording that it ended | Whoever can read the details and may act for both partners |
 | `set_visibility` | Chooses who can see one group | The person themselves. For a profile with no account, whoever may edit it, for groups they can see |
 
-"Acting for" someone means being that person, or, where their profile has no account of its own, being allowed to edit it.
+**Acting for** someone means being that person, or, where their profile has no account of its own, being allowed to edit it.
+
+**Nobody is given a relative behind their back.** A new relative becomes close family to people already in the tree, and whoever later claims the new profile inherits that closeness. So adding one needs the caller to act for every person who gains a parent, a child or a partner by it:
+
+| Adding a | Needs the caller to act for |
+| --- | --- |
+| Child | The parent, and the other parent if one is named. The other parent must already be the first one's partner, or share a child with them |
+| Sibling | The person and each of their parents by birth |
+| Parent | The person, and the parent they already have |
+| Partner | The person |
+
+In practice: an admin can build out the part of the tree where nobody has an account yet, and a person with an account adds their own child or partner themselves. What cannot be done yet is to name a second parent who has their own account, or to add a brother or sister of someone whose parents have accounts. Those need a way to ask the other person, which comes with invitations.
 
 ## What is refused, whoever asks
 
@@ -139,6 +150,8 @@ These would let someone see more than they should, so no rule allows them from a
 - Changing who can see a group on a profile that has its own account, unless it is yours.
 - Marking someone as passed away when you cannot already see their age and blood group. Doing so opens those to the family by default, so it would be a way to open them for yourself.
 - Bringing a divorced or separated couple back together. It would make the two close family again.
+- Giving someone who has an account a new parent, child, sibling, partner or step-parent without them.
+- Changing a child's birthday without being able to see their year of birth.
 - Removing anyone or anything.
 
 The project owner can still do all of these with the secret key, which never goes to a browser.
@@ -153,6 +166,10 @@ The project owner can still do all of these with the secret key, which never goe
 
 The tests also loosen a rule on purpose and check that the comparison notices.
 
+An independent review tried to break the rules from the SQL alone. What it found is fixed and each fix has a test: made-up relatives of people with accounts, a child's age inferred or changed through the birthday, and row-count estimates that gave away values in rows the asker could not read. The last is why the tables keep no statistics about their contents.
+
+The same tests pass on Postgres 16, 17 and 19.
+
 `node scripts/check-hosted.mjs` asks the hosted project for every table and function with only the publishable key and prints each reply.
 
 ## Applying it to the hosted project
@@ -165,23 +182,52 @@ npx --yes supabase@3.6.0 db push --remote="$SUPABASE_DB_URL" --yes
 
 `SUPABASE_DB_URL` is the "Session pooler" address from the project's Connect dialog, with the password filled in.
 
+## What the app cannot show yet
+
+The prototype's screens and its tree format (`src/types.ts`) know one kind of couple and one kind of parent. Until they are extended, the app cannot show or record:
+
+- which of someone's marriages came first, second or third;
+- that a marriage has ended, or how. A former husband or wife would be drawn and named as a current one;
+- that two partners are not married;
+- a step-parent recorded on their own. The app names a step-parent only when they are married to a parent;
+- that two parents have parted. The prototype draws a couple line between any two people who share a child;
+- a couple or a parent the viewer may not see. The prototype expects the whole tree, and the server sends only the visible part;
+- gender and age order on a locked card, which the relation names and the layout use today;
+- the date of birth as two separately shared parts. The edit form has one field for it.
+
+A child with one known parent already works in the prototype.
+
 ## Decisions still open
 
 Where the project had no rule, the stricter choice was made. Each of these is a question for the project owner:
 
-1. **Gender on a locked card.** The app names the relation on a locked card (niece, nephew), which gives away gender. The database treats gender as part of *Name and photo*, so it is hidden with the name.
-2. **Order of brothers and sisters.** The app places siblings eldest first and names elder and younger uncles, using birth years that the privacy rules hide. The database does not hand out the order where it hides the year.
-3. **A locked card with a wider group.** If someone's name is for the family only but another group is set to linked families, the database follows the app's screen and shows a linked family nothing.
-4. **Who sees a couple's details.** The partners, and anyone both partners let see their *Age and blood group*.
-5. **A divorce or separation is hidden** from everyone who may not read the couple's details, and ends the two being close family.
-6. **Step-parents are not close family.** They see what the family sees.
-7. **Who may record a marriage.** Only with a new person, and only by the person marrying or someone acting for a profile with no account. Two people already in the tree cannot be joined from the browser, and neither can two people who both have accounts change their marriage, until there is a way for both to agree.
-8. **Who may record that someone has passed away.** Only someone who can already see their age and blood group.
-9. **Levels of someone else's profile.** Never, once that profile has an account. Before that, whoever may edit it, and only so that they can still see the group afterwards.
-10. **A person someone just added.** The prototype opens the edit form straight away. On the server, the one who added a relative can go on editing them only if they are an admin, or the relative is their child under 18. The functions take a name, gender, date of birth and whether the person has passed away, so those can be given at the start.
-11. **A child added with a partner from another family** joins both families, as in the prototype, without the other family's admins being asked.
-12. **Adding a second parent does not record a marriage** between the two parents. The prototype does.
-13. **Starting a family is open** to any signed-in account, once, as "Start my own tree" is in the prototype.
-14. **Nothing can be removed** from the browser yet, and a parent or partner link cannot be corrected once made.
-15. **The day someone turns 18** is taken from the server's clock, which runs on UTC, not the viewer's device.
-16. **For the invitations slice.** Whoever claims a profile becomes close family to that profile's parents, children, partner and siblings. An admin can add a relative to anyone in their family, so inviting someone to claim such a profile hands them that closeness. Invitations need a rule for this.
+**Reading**
+
+1. **Gender on a locked card.** The app names the relation on a locked card (niece, nephew), which gives away gender. The database treats gender as part of *Name and photo*, so it is hidden with the name. Should gender show on a locked card?
+2. **Order of brothers and sisters.** The app places siblings eldest first and names elder and younger uncles (ताऊ, चाचा), using birth years that the privacy rules hide. The database does not hand out the order where it hides the year. Should the order be shown to everyone who can see the cards?
+3. **A locked card with a wider group.** If someone's name is for the family only but another group is set to linked families, `privacy.ts` alone says a linked family may see that group, while the app's screen shows a locked card. The database follows the screen and shows nothing. Is that right?
+4. **Who sees a couple's details** (married or not, the order, the dates, whether and how it ended). For now: the two partners, and anyone both partners let see their *Age and blood group*. Should the wider family see them?
+5. **A divorce or separation is hidden** from everyone who may not read the couple's details, and it ends the two being close family, so a former husband no longer sees a former wife's phone number. Is that what you want, also when they have children together?
+6. **Step-parents are not close family.** A step-parent and a step-child see of each other what the family sees. Should they count as close?
+7. **The day someone turns 18** is taken from the server's clock, which runs on UTC, not the viewer's device.
+
+**Writing**
+
+8. **Who may record a marriage.** Only together with a new person, and only by the person marrying, or by someone acting for a profile with no account. Two people already in the tree cannot be joined from the app, and two people who both have accounts cannot change or end their marriage from the app, until there is a way for both to agree. Should one partner alone be enough to record that a marriage ended?
+9. **A recorded divorce or separation cannot be undone** from the app, because undoing it would make the two close family again. Only the project owner can correct a mistake.
+10. **Nobody is given a relative behind their back** (see above). The cost: a child's second parent, or a sibling, cannot be added when the people who gain the relative have accounts. Is waiting for invitations acceptable, or should, say, a husband be able to name his wife as the other parent on his own?
+11. **Who may record that someone has passed away.** Only someone who can already see their age and blood group, because it opens those to the family.
+12. **Who may change a birthday.** Only someone who can also see the year of birth.
+13. **Levels of someone else's profile.** Never, once that profile has an account. Before that, whoever may edit it, and only so that they can still see the group afterwards.
+14. **A person someone just added.** The prototype opens the edit form straight away. On the server, the one who added a relative can go on editing them only if they are an admin, or the relative is their child under 18. The name, gender, date of birth and whether the person has passed away can be given when adding.
+15. **A child added with a partner from another family** joins both families, as in the prototype, without the other family's admins being asked. The caller must be able to act for that partner.
+16. **Adding a second parent does not record a marriage** between the two parents. The prototype does.
+17. **Starting a family is open** to any signed-in account, once, as "Start my own tree" is in the prototype. Should it be by invitation only?
+18. **Nothing can be removed** from the app yet, and a parent or partner link cannot be corrected once made.
+19. **There is no limit** on how many relatives an account may add or how many photos it stores.
+
+**For later slices**
+
+20. **Invitations.** Whoever claims a profile becomes close family to that profile's parents, children, partner and siblings. The rules above stop made-up relatives of people who have accounts, but an admin can still add relatives around profiles that have none. Claiming a profile should need a rule of its own, such as the agreement of the close relatives who do have accounts.
+21. **An admin can tell which members have accounts**, because some changes are allowed only for profiles without one.
+22. **Rough totals.** A signed-in account can learn roughly how many rows a table holds in all, though nothing about what is in them.

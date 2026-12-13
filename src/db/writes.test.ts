@@ -160,7 +160,8 @@ describe('widening your own view by writing', () => {
           // Read or lift the holds on profiles that may not be claimed yet.
           ['select * from claim_holds', []],
           ['delete from claim_holds', []],
-          ['insert into claim_holds (person_id, waits_for) values ($1, $2)', [prakash, db.person('aditi')]],
+          ['insert into claim_holds (person_id) values ($1)', [prakash]],
+          ['update claim_holds set waits_for = $1', ['{}']],
         ];
         for (const [sql, params] of attempts) expect((await db.refused(q, sql, params)).code, sql).toBe(DENIED);
       });
@@ -729,6 +730,48 @@ describe('which sibling is the elder', () => {
     });
   });
 
+  it('turns away a list longer than any family before it does anything else', async () => {
+    await db.as(db.user('suresh'), async (q) => {
+      const many = Array.from({ length: 1001 }, () => db.person('arjun'));
+      const error = await refusedCall(q, 'set_sibling_order', { parent_id: db.person('suresh'), children: many });
+      expect([error.code, error.message]).toEqual([BAD_REQUEST, "List each of this person's children once, eldest first."]);
+    });
+  });
+
+  it('never gives two children the same number, even if the stored places are equal', async () => {
+    await db.sandbox(async () => {
+      await db.admin('update sibling_places set place = 1 where parent_id = $1', [db.person('ramprasad')]);
+      const got = await db.as(db.user('priya'), (q) => q<{ birth_order: number }>('select birth_order from sibling_order() where parent_id = $1 order by 1', [db.person('ramprasad')]));
+      expect(got.map((r) => r.birth_order)).toEqual([1, 2, 3, 4, 5]);
+    });
+  });
+
+  it('lets someone a held profile is waiting for set the order of the siblings they can see', async () => {
+    await db.sandbox(async () => {
+      // A new child of Suresh is on hold for Aditi: she is not shown it, and it keeps the place it has.
+      const [held] = await db.admin<{ id: string }>('insert into people default values returning id');
+      await db.admin('insert into parent_links (child_id, parent_id) values ($1, $2)', [held.id, db.person('suresh')]);
+      await db.admin('insert into sibling_places (child_id, parent_id, place) values ($1, $2, 9)', [held.id, db.person('suresh')]);
+      await db.admin('insert into claim_holds (person_id, waits_for) values ($1, $2)', [held.id, [db.person('aditi')]]);
+      await db.as(db.user('aditi'), async (q) => {
+        expect(await q('select 1 from people where id = $1', [held.id])).toEqual([]);
+        expect(await order(q, 'suresh')).toEqual(['arjun:1', 'aditi:2']);
+        await setOrder(q, 'suresh', ['aditi', 'arjun']);
+        expect(await order(q, 'suresh')).toEqual(['aditi:1', 'arjun:2']);
+        // Naming the held profile is answered like naming someone who does not exist.
+        const withHeld = await refusedCall(q, 'set_sibling_order', { parent_id: db.person('suresh'), children: [db.person('aditi'), db.person('arjun'), held.id] });
+        const withNobody = await refusedCall(q, 'set_sibling_order', { parent_id: db.person('suresh'), children: [db.person('aditi'), db.person('arjun'), NOBODY] });
+        expect([withHeld.code, withHeld.message]).toEqual([withNobody.code, withNobody.message]);
+      });
+      expect((await db.admin('select place from sibling_places where child_id = $1', [held.id]))[0].place).toBe(9);
+      // Her brother is not waited for: he sees all three and must name all three.
+      await db.as(db.user('arjun'), async (q) => {
+        expect((await q('select 1 from people where id = $1', [held.id])).length).toBe(1);
+        expect((await refusedOrder(q, 'suresh', [db.person('arjun'), db.person('aditi')])).code).toBe(BAD_REQUEST);
+      });
+    });
+  });
+
   it('answers an admin the same whether or not the parent has a child the admin cannot see', async () => {
     await db.sandbox(async () => {
       // A child of Mahesh who is in no family space: his father sees them, the admin of his family does not.
@@ -793,11 +836,26 @@ describe('a relative the caller cannot see', () => {
       await db.pg.query(`select set_config('request.jwt.claims', '', true)`);
 
       // The new profile would be a brother or sister of Om, who has an account and was not asked.
-      expect(await db.admin('select waits_for from claim_holds where person_id = $1', [sibling])).toEqual([{ waits_for: db.person('v_om') }]);
+      expect(await db.admin('select waits_for from claim_holds where person_id = $1', [sibling])).toEqual([{ waits_for: [db.person('v_om')] }]);
       await db.sandbox(async () => {
         await expect(db.admin('insert into person_claims (person_id, user_id) values ($1, $2)', [sibling, NOBODY])).rejects.toThrow(/cannot be claimed until/);
       });
-      await db.admin('delete from claim_holds where person_id = $1', [sibling]);
+
+      // Until Om agrees, the new profile is not in his tree: nobody can put a made-up sibling, or their own words, in front of him.
+      await db.admin('update person_identity set given = $2 where person_id = $1', [sibling, 'WORDS OF THE ADMIN']);
+      const om = await db.as(db.user('v_om'), async (q) => {
+        const rows: Row[] = [];
+        for (const table of tables.filter((t) => !['sibling_places', 'claim_holds'].includes(t))) rows.push(...(await q(readSql(table))));
+        return JSON.stringify(rows);
+      });
+      expect(om.includes(sibling)).toBe(false);
+      expect(om.includes('WORDS OF THE ADMIN')).toBe(false);
+      // The admin who added it sees it as usual.
+      expect((await db.as(db.user('arjun'), (q) => q('select given from person_identity where person_id = $1', [sibling]))).length).toBe(1);
+
+      // Once the project owner lifts the hold, Om sees his new sibling and the profile can be claimed.
+      await db.admin(`update claim_holds set waits_for = '{}' where person_id = $1`, [sibling]);
+      expect((await db.as(db.user('v_om'), (q) => q('select 1 from people where id = $1', [sibling]))).length).toBe(1);
       await db.admin('insert into person_claims (person_id, user_id) values ($1, $2)', [sibling, NOBODY]);
       expect((await db.admin('select 1 from person_claims where person_id = $1', [sibling])).length).toBe(1);
     });
@@ -808,6 +866,39 @@ describe('a relative the caller cannot see', () => {
       await db.admin('delete from person_claims where person_id = $1', [db.person('savitri')]);
       await db.as(db.user('arjun'), async (q) => expect((await refusedCall(q, 'add_relative', { base_id: db.person('savitri'), kind: 'child', given: 'Puppet' })).code).toBe(DENIED));
       expect(await db.admin('select 1 from claim_holds')).toEqual([]);
+    });
+  });
+
+  it('writes the same whether or not a hold is needed: one row for every relative added', async () => {
+    await db.sandbox(async () => {
+      const [plain] = await db.admin<{ id: string }>('insert into people default values returning id');
+      await db.admin('insert into family_members (family_id, person_id) values ($1, $2)', [db.family('sharma'), plain.id]);
+      await db.pg.exec('set local role authenticated');
+      await db.pg.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: db.user('arjun'), role: 'authenticated' })]);
+      const [{ result: added }] = await db.admin<{ result: string }>(`select public.add_relative(base_id => $1, kind => 'child', given => 'New') as result`, [plain.id]);
+      await db.pg.exec('reset role');
+      await db.pg.query(`select set_config('request.jwt.claims', '', true)`);
+      expect(await db.admin('select waits_for from claim_holds where person_id = $1', [added])).toEqual([{ waits_for: [] }]);
+      await db.admin('insert into auth.users (id) values ($1)', [NOBODY]);
+      await db.admin('insert into person_claims (person_id, user_id) values ($1, $2)', [added, NOBODY]);
+    });
+  });
+
+  it('does not give away a family the caller cannot see either', async () => {
+    await db.sandbox(async () => {
+      // Neel is the father of two small children with no account. One is in a family he has no part in; one is in no family at all.
+      await db.admin('delete from person_claims where person_id = $1', [db.person('n_zoya')]);
+      const [inNone] = await db.admin<{ id: string }>('insert into people default values returning id');
+      await db.admin('insert into parent_links (child_id, parent_id) values ($1, $2)', [inNone.id, db.person('v_neel')]);
+      await db.admin('update person_personal set birth_year = 2024 where person_id = $1', [inNone.id]);
+      await db.as(db.user('v_neel'), async (q) => {
+        expect(await q('select 1 from family_members where person_id = any ($1::uuid[])', [[inNone.id, db.person('n_zoya')]])).toEqual([]);
+        for (const args of [{ kind: 'partner', given: 'X' }, { kind: 'child', given: 'X' }, { kind: 'partner', given: 'X', birth_year: 2000, birth_month: 13 }, { kind: 'child', given: '' }]) {
+          const a = await refusedCall(q, 'add_relative', { base_id: inNone.id, ...args });
+          const b = await refusedCall(q, 'add_relative', { base_id: db.person('n_zoya'), ...args });
+          expect([b.code, b.message], JSON.stringify(args)).toEqual([a.code, a.message]);
+        }
+      });
     });
   });
 });

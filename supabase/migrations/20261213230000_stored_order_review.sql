@@ -1,4 +1,4 @@
--- Open Tree, phase 1: what the independent review of the stored sibling order found.
+-- Open Tree, phase 1: what the independent reviews of the stored sibling order found.
 --
 --   1. set_sibling_order could be made to fail in a way that printed the stored
 --      places in the error, and with them how many siblings the caller cannot see.
@@ -8,7 +8,8 @@
 --   4. A tree loaded in bulk gave two children born on the same date the same place,
 --      so knowing one date gave away the other.
 --   5. add_relative, from the first migration, refused when a relative the caller
---      cannot see has an account, which told the caller that such a relative exists.
+--      cannot see has an account, or belongs to a family the caller cannot see,
+--      which told the caller that such a relative or family exists.
 
 -- ---------------------------------------------------------------------------
 -- 1. The order of siblings is set by someone who sees every one of them
@@ -19,8 +20,10 @@
 -- so they see them all, and whether they may do this depends on nothing hidden.
 -- An admin who is neither cannot: they may not see every child.
 --
--- The list must name each of the children once. Setting an order tells the caller
--- nothing: they supply it.
+-- The list must name each of the children the caller can see, once. That is all of
+-- them, except a profile on hold that is waiting for the caller's own agreement
+-- (section 2), which the caller is not shown and which keeps the place it has.
+-- Setting an order tells the caller nothing: they supply it.
 create or replace function public.set_sibling_order(
   parent_id uuid,
   children uuid[]
@@ -29,7 +32,7 @@ create or replace function public.set_sibling_order(
 as $$
 declare
   v_me uuid := private.viewer();
-  v_all uuid[];
+  v_mine uuid[];
   v_list uuid[];
 begin
   -- The same refusal whether the person does not exist or is not the caller's parent or the caller.
@@ -40,35 +43,61 @@ begin
     raise exception 'You are not allowed to do this.' using errcode = '42501';
   end if;
 
+  -- Read the list as a plain list, first to last, whatever shape it was sent in.
+  -- A list longer than any family is turned away before anything is locked.
+  if children is null or cardinality(children) > 1000 then
+    raise exception 'List each of this person''s children once, eldest first.' using errcode = '22023';
+  end if;
+  v_list := array(select t.c from unnest(children) with ordinality as t(c, n) order by t.n);
+
   -- One change at a time for the children of one parent.
   perform 1 from public.people p where p.id = set_sibling_order.parent_id for update;
 
-  select coalesce(array_agg(l.child_id), '{}') into v_all
+  select coalesce(array_agg(l.child_id), '{}') into v_mine
     from public.parent_links l
-   where l.parent_id = set_sibling_order.parent_id and l.kind = 'birth';
-
-  -- Read the list as a plain list, first to last, whatever shape it was sent in.
-  v_list := array(select t.c from unnest(children) with ordinality as t(c, n) order by t.n);
+   where l.parent_id = set_sibling_order.parent_id and l.kind = 'birth'
+     and l.child_id in (select private.my_tree());
 
   -- The same answer for a child who is not theirs and one who does not exist.
-  if children is null
-     or array_position(v_list, null) is not null
-     or cardinality(v_list) <> cardinality(v_all)
-     or not (v_list <@ v_all)
+  if array_position(v_list, null) is not null
+     or cardinality(v_list) <> cardinality(v_mine)
+     or not (v_list <@ v_mine)
      or (select count(distinct c) from unnest(v_list) as c) <> cardinality(v_list) then
     raise exception 'List each of this person''s children once, eldest first.' using errcode = '22023';
   end if;
 
   begin
-    delete from public.sibling_places s where s.parent_id = set_sibling_order.parent_id;
+    delete from public.sibling_places s
+     where s.parent_id = set_sibling_order.parent_id and s.child_id = any (v_list);
     insert into public.sibling_places (child_id, parent_id, place)
     select t.c, set_sibling_order.parent_id, t.n::integer
       from unnest(v_list) with ordinality as t(c, n);
-  exception when others then
-    -- Whatever went wrong, the answer never carries a stored row.
-    raise exception 'List each of this person''s children once, eldest first.' using errcode = '22023';
+  exception
+    when foreign_key_violation or unique_violation or not_null_violation or check_violation then
+      -- An error about a row never carries the row back to the caller.
+      raise exception 'List each of this person''s children once, eldest first.' using errcode = '22023';
   end;
 end;
+$$;
+
+-- For each parent in the caller's tree, the place of each of their children among
+-- those children the caller can see: 1 for the eldest, and nothing for a child whose
+-- place has not been set. No two children share a number, so an equal place can never
+-- stand for an equal date of birth. Children the caller cannot see are left out before
+-- counting, so a gap in the numbers cannot give away a hidden brother or sister.
+create or replace function public.sibling_order() returns table (parent_id uuid, child_id uuid, birth_order integer)
+  language sql stable security definer set search_path = ''
+as $$
+  select l.parent_id,
+         l.child_id,
+         case when s.place is null then null
+              else (row_number() over (partition by l.parent_id order by s.place nulls last, l.child_id))::integer
+         end
+    from public.parent_links l
+    left join public.sibling_places s on s.child_id = l.child_id and s.parent_id = l.parent_id
+   where l.kind = 'birth'
+     and l.child_id = any (array(select private.my_tree()))
+     and l.parent_id = any (array(select private.my_tree()));
 $$;
 
 -- For the project owner only, when a tree is loaded in bulk: place every parent's
@@ -92,22 +121,35 @@ as $$
    where l.kind = 'birth' and pp.birth_year is not null;
 $$;
 
+-- Places stored before this migration may be shared by two children with the same
+-- date. Give every child its own, keeping any order set by hand.
+update public.sibling_places s
+   set place = r.fresh
+  from (select p.child_id, p.parent_id,
+               (row_number() over (partition by p.parent_id order by p.place, p.child_id))::integer as fresh
+          from public.sibling_places p) r
+ where r.child_id = s.child_id and r.parent_id = s.parent_id and r.fresh <> s.place;
+
 -- ---------------------------------------------------------------------------
--- 2. A profile on hold cannot be claimed
+-- 2. A profile on hold cannot be claimed, and is not shown to those it waits for
 -- ---------------------------------------------------------------------------
 
 -- When a relative is added next to someone who has an account and whom the person
 -- adding cannot see, refusing would give that someone away. So the addition goes
--- through, and the new profile is put on hold: it cannot be claimed until the
--- people it waits for have agreed. Claiming is what would make an account close
--- family to them. Only the project owner can lift a hold, by removing its row.
+-- through, and the new profile is put on hold for them:
+--   * it cannot be claimed until they have agreed, since claiming is what would
+--     make an account close family to them;
+--   * until then it is not in their tree at all, so nobody can put a relative, or
+--     words of their own choosing, in front of someone who was never asked.
+-- Only the project owner can lift a hold, by emptying its list.
+--
+-- Every relative added gets one row here, with an empty list when it waits for
+-- nobody, so that adding one writes the same whether or not a hold is needed.
 create table public.claim_holds (
-  person_id uuid not null references public.people (id) on delete cascade,
-  waits_for uuid not null references public.people (id) on delete cascade,
-  primary key (person_id, waits_for)
+  person_id uuid primary key references public.people (id) on delete cascade,
+  waits_for uuid[] not null default '{}'
 );
-create index claim_holds_waits_for on public.claim_holds (waits_for);
-comment on table public.claim_holds is 'Profiles that may not be claimed until someone with an account has agreed. Not readable from the browser.';
+comment on table public.claim_holds is 'For each relative added: the people with accounts whose agreement is needed before the profile can be claimed. Not readable from the browser.';
 
 -- Closed, and it stays closed: no rule opens it and nothing is granted.
 alter table public.claim_holds enable row level security;
@@ -119,11 +161,72 @@ create or replace function private.lock_claimed_person() returns trigger
 as $$
 begin
   perform 1 from public.people p where p.id = new.person_id for update;
-  if exists (select 1 from public.claim_holds h where h.person_id = new.person_id) then
+  if exists (select 1 from public.claim_holds h
+              where h.person_id = new.person_id and cardinality(h.waits_for) > 0) then
     raise exception 'This profile cannot be claimed until its close relatives have agreed.' using errcode = '42501';
   end if;
   return new;
 end;
+$$;
+
+-- Everyone in a person's tree, as in the first migration, less the profiles on hold
+-- that are waiting for that person's agreement.
+create or replace function private.tree_of(p_viewer uuid) returns table (person_id uuid, near integer)
+  language sql stable security definer set search_path = ''
+as $$
+  select t.person_id, min(t.near)
+    from (
+      select p.id as person_id, 0 as near from public.people p where p.id = p_viewer
+      -- Close: parents and children.
+      union all
+      select l.parent_id, 1 from public.parent_links l where l.child_id = p_viewer and l.kind = 'birth'
+      union all
+      select l.child_id, 1 from public.parent_links l where l.parent_id = p_viewer and l.kind = 'birth'
+      -- Close: the other half of a couple who are together, or were until one of them died.
+      union all
+      select u.partner_b, 1
+        from public.unions u left join public.union_details d on d.union_id = u.id
+       where u.partner_a = p_viewer and (d.ended_by is null or d.ended_by = 'death')
+      union all
+      select u.partner_a, 1
+        from public.unions u left join public.union_details d on d.union_id = u.id
+       where u.partner_b = p_viewer and (d.ended_by is null or d.ended_by = 'death')
+      -- Close: two parents of the same child are a couple even with nothing else
+      -- recorded, unless it is recorded that they have parted.
+      union all
+      select y.parent_id, 1
+        from public.parent_links x
+        join public.parent_links y on y.child_id = x.child_id
+       where x.parent_id = p_viewer and x.kind = 'birth'
+         and y.parent_id <> p_viewer and y.kind = 'birth'
+         and not private.apart(p_viewer, y.parent_id)
+      -- Close: siblings share at least one parent.
+      union all
+      select y.child_id, 1
+        from public.parent_links x
+        join public.parent_links y on y.parent_id = x.parent_id
+       where x.child_id = p_viewer and x.kind = 'birth'
+         and y.child_id <> p_viewer and y.kind = 'birth'
+      -- Family: everyone in a family space the viewer belongs to.
+      union all
+      select y.person_id, 2
+        from public.family_members x
+        join public.family_members y on y.family_id = x.family_id
+       where x.person_id = p_viewer
+      -- Linked: everyone in a family linked to one of the viewer's.
+      union all
+      select y.person_id, 3
+        from public.family_members x
+        join public.family_links k on k.family_a = x.family_id or k.family_b = x.family_id
+        join public.family_members y
+          on y.family_id = case when k.family_a = x.family_id then k.family_b else k.family_a end
+       where x.person_id = p_viewer
+    ) t
+   where exists (select 1 from public.people p where p.id = p_viewer)
+     -- A profile on hold is not shown to the people whose agreement it is waiting for.
+     and not exists (select 1 from public.claim_holds h
+                      where h.person_id = t.person_id and p_viewer = any (h.waits_for))
+   group by t.person_id;
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -134,6 +237,9 @@ $$;
 --   * What the caller typed is checked first.
 --   * A relative with an account whom the caller can see still means a refusal. One
 --     the caller cannot see no longer does: the new profile is put on hold instead.
+--   * Someone adding a relative of another person is refused whenever the new
+--     profile would end up in no family the caller belongs to, whether that other
+--     person is in a family the caller cannot see or in none at all.
 --   * The caller's tree and the couples they can see are worked out once, not once
 --     for each person looked at, so the time taken does not count hidden people.
 create or replace function public.add_relative(
@@ -258,14 +364,14 @@ begin
    where m.person_id = base_id or (kind = 'child' and m.person_id = other_parent_id);
   select coalesce(array_agg(f), '{}') into v_families
     from unnest(v_wanted) as f where f in (select private.my_families());
-  if cardinality(v_wanted) > 0 and cardinality(v_families) = 0 then
+  -- Adding a relative of oneself always works; one's own families are no secret.
+  if cardinality(v_families) = 0 and base_id is distinct from private.viewer() then
     raise exception 'You are not allowed to do this.' using errcode = '42501';
   end if;
 
   v_new := private.new_person(given, surname, gender, deceased, birth_year, birth_month, birth_day, v_families);
 
-  insert into public.claim_holds (person_id, waits_for)
-  select v_new, h from unnest(v_holders) as h;
+  insert into public.claim_holds (person_id, waits_for) values (v_new, v_holders);
 
   if kind = 'child' then
     insert into public.parent_links (child_id, parent_id) values (v_new, base_id);

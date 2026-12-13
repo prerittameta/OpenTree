@@ -1,9 +1,24 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Gender } from '../types';
 import type { Account, Store } from '../lib/backend';
+import {
+  CLAIM_DAYS,
+  INVITATION_DAYS,
+  cancelClaim,
+  claimWords,
+  formatDay,
+  loadClaim,
+  normaliseCode,
+  previewInvitation,
+  redeemInvitation,
+  restorePerson,
+  type Claim,
+  type Preview,
+} from '../lib/family';
 import { explain, startFamily } from '../lib/remote';
 import { RESEND_AFTER, type SignInState } from '../lib/signin';
 import { BrandMark } from './Icon';
+import { useAction } from './useAction';
 
 /** The page shown before the tree: one sheet of the family ledger on the plain canvas. */
 function Gate({ children }: { children: ReactNode }) {
@@ -153,6 +168,22 @@ export function StartScreen({ store, account, onStarted, onRetry, onSignOut }: S
   const [familyName, setFamilyName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [claim, setClaim] = useState<Claim | null | 'unknown'>('unknown');
+
+  /** Reads how this account's claim is going. When it has gone through, the tree is there to be read. */
+  const checkClaim = async () => {
+    try {
+      const mine = await loadClaim(store);
+      setClaim(mine);
+      if (mine?.state === 'claimed') onStarted();
+    } catch {
+      setClaim(null);
+    }
+  };
+  useEffect(() => {
+    void checkClaim();
+    // Once, when the screen opens. `store` does not change while it is open.
+  }, []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -172,15 +203,25 @@ export function StartScreen({ store, account, onStarted, onRetry, onSignOut }: S
     }
   };
 
+  if (claim === 'unknown') return <Waiting>Looking for your invitation…</Waiting>;
+  if (claim?.state === 'waiting') {
+    return <WaitingClaim store={store} claim={claim} account={account} onCheck={checkClaim} onGivenUp={checkClaim} onSignOut={onSignOut} />;
+  }
+  const ended = claim ? claimWords(claim) : null;
+
   return (
     <Gate>
       <h1>You are signed in</h1>
       <p>
         Nobody in a family tree is linked to <strong className="gate-email">{account.email}</strong> yet.
       </p>
-      <p className="hint">
-        If a relative has added you to their tree, they need to link your profile to this email. Invitations for that are not ready yet. Once it is done, look again.
-      </p>
+      {ended && (
+        <div className="callout" role="note">
+          <strong>{ended.title}</strong>
+          <p>{ended.body}</p>
+        </div>
+      )}
+      <EnterCode store={store} onJoined={onStarted} onWaiting={checkClaim} />
       <div className="gate-actions">
         <button type="button" className="button" onClick={onRetry}>
           Look again
@@ -238,6 +279,133 @@ export function LoadFailed({ account, offline, onRetry, onSignOut }: { account: 
       <div className="gate-actions">
         <button type="button" className="button is-primary" onClick={onRetry}>
           Try again
+        </button>
+        <button type="button" className="text-button" onClick={onSignOut}>
+          Sign out
+        </button>
+      </div>
+      <p className="hint">Signed in as {account.email}</p>
+    </Gate>
+  );
+}
+
+/** Where a relative's invitation code is entered, checked against the person it is for, and used. */
+function EnterCode({ store, onJoined, onWaiting }: { store: Store; onJoined(): void; onWaiting(): void }) {
+  const [typed, setTyped] = useState('');
+  const [preview, setPreview] = useState<{ code: string; who: Preview } | null>(null);
+  const check = useAction('preview');
+  const join = useAction('redeem');
+  const code = normaliseCode(typed);
+
+  const look = (e: FormEvent) => {
+    e.preventDefault();
+    if (!code) return;
+    void check.run(async () => setPreview({ code, who: await previewInvitation(store, code) }));
+  };
+
+  if (preview) {
+    const { who } = preview;
+    const name = `${who.profileGiven} ${who.profileSurname}`.trim() || 'someone';
+    return (
+      <section className="gate-code" aria-label="Check the invitation">
+        <h2>This invitation is for {name}</h2>
+        <p>
+          {who.invitedBy ? `${who.invitedBy} made it. ` : ''}It works until {formatDay(who.expiresAt)}. If you are {name}, join the tree.
+        </p>
+        <p className="hint">
+          Your close relatives who have accounts are asked to agree first. Joining makes you close family to them.
+        </p>
+        <div className="gate-actions">
+          <button
+            type="button"
+            className="button is-primary"
+            disabled={join.busy}
+            onClick={() =>
+              void join.run(async () => {
+                const status = await redeemInvitation(store, preview.code);
+                setPreview(null);
+                setTyped('');
+                if (status === 'claimed') onJoined();
+                else onWaiting();
+              })
+            }
+          >
+            {join.busy ? 'Joining…' : `Yes, I am ${who.profileGiven || 'this person'}`}
+          </button>
+          <button type="button" className="text-button" disabled={join.busy} onClick={() => { setPreview(null); join.clear(); }}>
+            No, enter a different code
+          </button>
+        </div>
+        {join.error && <p className="error" role="alert">{join.error}</p>}
+      </section>
+    );
+  }
+
+  return (
+    <form className="gate-code" onSubmit={look} noValidate>
+      <h2>Have an invitation code?</h2>
+      <p className="hint">A relative can invite you from your profile in their tree. The code works once and lasts {INVITATION_DAYS} days.</p>
+      <label className="field">
+        <span>Invitation code</span>
+        <input
+          type="text"
+          name="code"
+          className="code-input"
+          value={typed}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder="xxxxxxxx-xxxxxxxx-xxxxxxxx-xxxxxxxx"
+          onChange={(e) => { setTyped(e.target.value); check.clear(); }}
+        />
+      </label>
+      {typed.trim() !== '' && !code && <p className="hint">A code has 32 letters and digits, usually in four groups of eight.</p>}
+      {check.error && <p className="error" role="alert">{check.error}</p>}
+      <button type="submit" className="button is-primary gate-main" disabled={!code || check.busy}>
+        {check.busy ? 'Checking…' : 'Check the code'}
+      </button>
+    </form>
+  );
+}
+
+/** An invitation was used and the relatives who have accounts are being asked. */
+function WaitingClaim({ store, claim, account, onCheck, onGivenUp, onSignOut }: { store: Store; claim: Claim; account: Account; onCheck(): void; onGivenUp(): void; onSignOut(): void }) {
+  const words = claimWords(claim)!;
+  const giveUp = useAction('cancel claim');
+  return (
+    <Gate>
+      <h1>{words.title}</h1>
+      <p>{words.body}</p>
+      <p className="hint">
+        Started on {formatDay(claim.startedAt)}. A claim waits at most {CLAIM_DAYS} days. Signed in as {account.email}.
+      </p>
+      {giveUp.error && <p className="error" role="alert">{giveUp.error}</p>}
+      <div className="gate-actions">
+        <button type="button" className="button is-primary" onClick={onCheck}>
+          Check again
+        </button>
+        <button type="button" className="button" disabled={giveUp.busy} onClick={() => void giveUp.run(async () => { await cancelClaim(store); onGivenUp(); })}>
+          Give this up
+        </button>
+        <button type="button" className="text-button" onClick={onSignOut}>
+          Sign out
+        </button>
+      </div>
+    </Gate>
+  );
+}
+
+/** Signed in as someone who removed themselves from the tree. */
+export function RemovedSelf({ store, account, personId, onBack, onSignOut }: { store: Store; account: Account; personId: string; onBack(): void; onSignOut(): void }) {
+  const bring = useAction('restore');
+  return (
+    <Gate>
+      <h1>You are not in the tree</h1>
+      <p>You removed yourself from the tree, so nobody can see you and you can see nobody. Nothing was deleted.</p>
+      {bring.error && <p className="error" role="alert">{bring.error}</p>}
+      <div className="gate-actions">
+        <button type="button" className="button is-primary" disabled={bring.busy} onClick={() => void bring.run(async () => { await restorePerson(store, personId); onBack(); })}>
+          {bring.busy ? 'Bringing you back…' : 'Bring me back'}
         </button>
         <button type="button" className="text-button" onClick={onSignOut}>
           Sign out

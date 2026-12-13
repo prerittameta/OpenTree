@@ -14,6 +14,7 @@ const PATHS = {
   down: 'M6 9l6 6 6-6',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7z',
   back: 'M10 6l-6 6 6 6M4 12h16',
+  copy: 'M9 9h11v11H9zM15 5V4H4v11h1',
 } as const;
 
 export type IconName = keyof typeof PATHS;

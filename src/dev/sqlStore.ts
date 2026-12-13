@@ -42,11 +42,14 @@ export function sqlStore(run: Run): Store {
     call: (fn, args) =>
       guarded(async () => {
         const keys = Object.keys(args);
-        const [row] = await run(
-          `select public.${name(fn)}(${keys.map((k, i) => `${name(k)} => $${i + 1}`).join(', ')}) as result`,
+        // Like the hosted API: a function that returns one value answers with it, and one that
+        // returns a table answers with its rows.
+        const rows = await run(
+          `select * from public.${name(fn)}(${keys.map((k, i) => `${name(k)} => $${i + 1}`).join(', ')})`,
           keys.map((k) => args[k]),
         );
-        return row?.result ?? null;
+        if (rows.length === 1 && Object.keys(rows[0]).length === 1 && fn in rows[0]) return rows[0][fn] ?? null;
+        return rows;
       }),
 
     change: (table, key, id, values) =>

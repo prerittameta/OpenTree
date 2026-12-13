@@ -6,6 +6,7 @@ import { canSee } from '../lib/privacy';
 import { THEME_LABEL, THEME_SETTINGS, ringColors, type ThemeSetting } from '../lib/theme';
 import { Avatar } from './Avatar';
 import { BrandMark, Icon } from './Icon';
+import type { ManageTab } from './Manage';
 
 interface Props {
   data: TreeData;
@@ -23,6 +24,11 @@ interface Props {
   onTheme(theme: ThemeSetting): void;
   onExport(): void;
   onSignOut(): void;
+  /** Questions waiting for this person's answer. */
+  waiting: number;
+  /** Whether this person looks after a family, which is what the admin screen is for. */
+  isAdmin: boolean;
+  onManage(tab: ManageTab): void;
   /** Set while this browser still holds the tree the prototype kept before there was sign-in. */
   kept?: { onSave(): void; onRemove(): void };
 }
@@ -34,7 +40,7 @@ function matches(p: Person, query: string) {
 }
 
 /** A button with a small panel that closes on an outside tap or Escape. */
-function Popover({ label, button, className, children }: { label: string; button: ReactNode; className?: string; children(close: () => void): ReactNode }) {
+function Popover({ label, button, className, badge, children }: { label: string; button: ReactNode; className?: string; badge?: boolean; children(close: () => void): ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -58,6 +64,7 @@ function Popover({ label, button, className, children }: { label: string; button
     <div className={`popover ${className ?? ''}`} ref={root}>
       <button type="button" className="bar-button" aria-label={label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {button}
+        {badge && <span className="badge-dot" aria-hidden="true" />}
       </button>
       {open && <div className="popover-sheet">{children(() => setOpen(false))}</div>}
     </div>
@@ -169,9 +176,43 @@ export function TopBar(props: Props) {
         )}
       </Popover>
 
-      <Popover label="More" className="pop-menu" button={<Icon name="more" />}>
+      <Popover
+        label={props.waiting > 0 ? `More. ${props.waiting} ${props.waiting === 1 ? 'request is' : 'requests are'} waiting for you` : 'More'}
+        className="pop-menu"
+        badge={props.waiting > 0}
+        button={<Icon name="more" />}
+      >
         {(close) => (
           <>
+            <p className="sheet-title">Family</p>
+            <ul className="sheet-list">
+              <li>
+                <button type="button" onClick={() => { props.onManage('requests'); close(); }}>
+                  <span>
+                    Requests
+                    {props.waiting > 0 && <span className="count">{props.waiting}</span>}
+                    <small>{props.waiting > 0 ? 'Waiting for your answer' : 'Ones you answer and ones you sent'}</small>
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => { props.onManage('invitations'); close(); }}>
+                  Invitations
+                </button>
+              </li>
+              {props.isAdmin && (
+                <li>
+                  <button type="button" onClick={() => { props.onManage('admins'); close(); }}>
+                    Family admins
+                  </button>
+                </li>
+              )}
+              <li>
+                <button type="button" onClick={() => { props.onManage('removed'); close(); }}>
+                  People you removed
+                </button>
+              </li>
+            </ul>
             <p className="sheet-title">Relation names</p>
             <div className="segmented" role="group" aria-label="Relation names">
               <button type="button" aria-pressed={lang === 'hi'} onClick={() => props.onLang('hi')}>

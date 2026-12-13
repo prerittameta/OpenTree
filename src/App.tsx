@@ -5,13 +5,15 @@ import { buildGraph, fullName } from './lib/graph';
 import { kinshipBetween, kinshipFrom } from './lib/kinship';
 import { computeLayout } from './lib/layout';
 import { canEdit, canSee } from './lib/privacy';
+import { loadRequests } from './lib/family';
 import { CANNOT_ADD, addRelative, explain, loadTree, savePerson } from './lib/remote';
 import { createSignIn } from './lib/signin';
 import { DEVICE_DARK, loadThemeSetting, resolveTheme, saveThemeSetting, type ThemeSetting } from './lib/theme';
 import { forgetKeptTree, keptTree, type NewRelative, type RelativeKind } from './lib/store';
 import { CompareBar, type Compare } from './components/CompareBar';
-import { LoadFailed, SignInScreen, StartScreen, Waiting } from './components/Gate';
+import { LoadFailed, RemovedSelf, SignInScreen, StartScreen, Waiting } from './components/Gate';
 import { Icon } from './components/Icon';
+import { Manage, type ManageTab } from './components/Manage';
 import { ProfilePanel } from './components/ProfilePanel';
 import { TopBar } from './components/TopBar';
 import { TreeCanvas, type CanvasHandle } from './components/TreeCanvas';
@@ -116,6 +118,10 @@ function Home(props: HomeProps) {
   if (loaded.step === 'loading') return <Waiting>Getting your family tree…</Waiting>;
   if (loaded.step === 'failed') return <LoadFailed account={account} offline={loaded.offline} onRetry={retry} onSignOut={props.onSignOut} />;
   if (loaded.step === 'nobody') return <StartScreen store={backend} account={account} onStarted={retry} onRetry={retry} onSignOut={props.onSignOut} />;
+  // An account whose own person was removed is sent nothing of the tree, itself included.
+  if (!loaded.data.people.some((p) => p.id === loaded.data.meId)) {
+    return <RemovedSelf store={backend} account={account} personId={loaded.data.meId} onBack={retry} onSignOut={props.onSignOut} />;
+  }
   return <Tree {...props} data={loaded.data} onReload={load} />;
 }
 
@@ -133,6 +139,8 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'hi'));
   const [notice, setNotice] = useState('');
   const [hint, setHint] = useState(() => !localStorage.getItem(HINT_KEY));
+  const [manage, setManage] = useState<ManageTab | null>(null);
+  const [waiting, setWaiting] = useState(0);
   const canvas = useRef<CanvasHandle>(null);
   const narrow = useMedia('(max-width: 760px)');
 
@@ -171,6 +179,33 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   useEffect(() => {
     if (forward) canvas.current?.frame(forward.people);
   }, [forward]);
+
+  // The menu says how many questions are waiting, from the first moment.
+  useEffect(() => {
+    let current = true;
+    loadRequests(backend)
+      .then((requests) => current && setWaiting(requests.filter((r) => r.state === 'open').length))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [backend]);
+
+  /** Something that changes the tree was done in a screen of its own: read the tree again. */
+  const refresh = useCallback(async () => {
+    try {
+      await onReload();
+    } catch {
+      setNotice('That went through, but the tree could not be read again. Check your connection and reload the page.');
+    }
+  }, [onReload]);
+
+  /** A person was removed from the open profile. */
+  const removed = async (name: string) => {
+    setSelectedId(null);
+    await refresh();
+    setNotice(`${name} was removed. You can bring them back from the menu, under “People you removed”.`);
+  };
 
   const dismissHint = useCallback(() => {
     setHint(false);
@@ -283,6 +318,9 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
         onLang={setLang}
         onTheme={setTheme}
         account={account}
+        waiting={waiting}
+        isAdmin={data.families.some((f) => f.admins.includes(data.meId))}
+        onManage={setManage}
         onExport={exportTree}
         onSignOut={onSignOut}
         kept={
@@ -372,8 +410,12 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
             setViewerChoice(selected.id);
             setCompare({ step: 'off' });
           }}
+          store={backend}
+          onRemoved={(name) => void removed(name)}
         />
       )}
+
+      {manage && <Manage store={backend} data={data} tab={manage} onChanged={refresh} onWaiting={setWaiting} onClose={() => setManage(null)} />}
 
       {notice && (
         <p className="notice" role="alert">

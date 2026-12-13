@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react';
+import type { Store } from '../lib/backend';
+import { createInvitation, formatDay, INVITATION_DAYS, mayInvite, mayRemove, removalWords, removePerson, type Issued } from '../lib/family';
 import type { FieldGroup, Gender, Lang, Person, TreeData, Visibility } from '../types';
 import { ageOf, birthdayOf, dayMonthOf, fullName, isDeceased, siblingsOf, yearOf, type Graph } from '../lib/graph';
 import { shortLabel, type Kinship } from '../lib/kinship';
@@ -8,6 +10,7 @@ import type { NewRelative, RelativeKind } from '../lib/store';
 import { ringColors } from '../lib/theme';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
+import { useAction } from './useAction';
 
 interface Props {
   data: TreeData;
@@ -26,6 +29,10 @@ interface Props {
   onAdd(kind: RelativeKind, draft: NewRelative): Promise<string | null>;
   onShowPath(): void;
   onViewAs(): void;
+  /** Where invitations and removals go. */
+  store: Store;
+  /** The person was removed; the tree needs reading again. */
+  onRemoved(name: string): void;
 }
 
 type TextField = keyof Pick<
@@ -316,7 +323,6 @@ export function ProfilePanel(props: Props) {
             </fieldset>
           ))}
 
-          <p className="hint">Nobody can be removed from the tree yet.</p>
         </div>
         <footer className="panel-foot">
           {error.length > 0 && (
@@ -464,6 +470,8 @@ export function ProfilePanel(props: Props) {
           {!parents.length && !partners.length && !children.length && <p className="hint">No relatives added yet.</p>}
         </section>
 
+        {mayInvite(data, graph, viewerId, person) && <InviteSection person={person} store={props.store} />}
+
         {editable ? (
           <section className="section">
             <h3>Add a relative of {person.given || 'this person'}</h3>
@@ -486,8 +494,113 @@ export function ProfilePanel(props: Props) {
         ) : (
           <p className="hint">Only {person.given || 'this person'}, a child’s parents and the admins of their family can change this profile.</p>
         )}
+
+        {mayRemove(data, graph, viewerId, person) && (
+          <RemoveSection person={person} isMe={person.id === data.meId} store={props.store} onRemoved={props.onRemoved} />
+        )}
       </div>
     </aside>
+  );
+}
+
+/**
+ * Makes an invitation and shows its code. The code is held here, in this one piece of
+ * screen, and nowhere else: not in the address, not in storage, not in the tree. It is
+ * drawn once, in one place, and is gone when the person presses Done or leaves the profile.
+ */
+function InviteSection({ person, store }: { person: Person; store: Store }) {
+  const { busy, error, run } = useAction('invite');
+  const [issued, setIssued] = useState<Issued | null>(null);
+  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+  const name = person.given || 'this person';
+
+  const make = () =>
+    run(async () => {
+      setIssued(await createInvitation(store, person.id));
+      setCopied('no');
+    });
+  const copy = async () => {
+    if (!issued) return;
+    try {
+      await navigator.clipboard.writeText(issued.code);
+      setCopied('yes');
+    } catch {
+      setCopied('failed');
+    }
+  };
+
+  return (
+    <section className="section" aria-label={`Invite ${name}`}>
+      <h3>Invite {name}</h3>
+      {issued ? (
+        <div className="code-box" role="group" aria-label="Invitation code, shown once">
+          <p className="code-label">Invitation code for {name}</p>
+          <p className="code" data-testid="invitation-code">{issued.code}</p>
+          <div className="item-actions">
+            <button type="button" className="button is-primary" onClick={() => void copy()}>
+              <Icon name="copy" size={16} /> Copy
+            </button>
+            <button type="button" className="button" onClick={() => setIssued(null)}>
+              Done
+            </button>
+          </div>
+          {copied === 'yes' && <p className="hint" role="status">Copied.</p>}
+          {copied === 'failed' && <p className="hint" role="status">Your browser would not copy it. Select the code and copy it by hand.</p>}
+          <p className="hint">
+            This code is shown only now. Send it to {name}. It works once and lasts {INVITATION_DAYS} days, until {formatDay(issued.expiresAt)}. If it is lost, make a new one.
+          </p>
+        </div>
+      ) : (
+        <>
+          <p className="hint">
+            {name} has no account yet. Make an invitation and give them the code. It works once and lasts {INVITATION_DAYS} days. A new invitation ends any earlier one for {name}.
+          </p>
+          <button type="button" className="button" disabled={busy} onClick={() => void make()}>
+            <Icon name="plus" size={16} /> {busy ? 'Making…' : 'Invite'}
+          </button>
+        </>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+/** Removing someone, after a plain question that names them and says they can be brought back. */
+function RemoveSection({ person, isMe, store, onRemoved }: { person: Person; isMe: boolean; store: Store; onRemoved(name: string): void }) {
+  const { busy, error, run, clear } = useAction('remove');
+  const [asking, setAsking] = useState(false);
+  const name = person.given || 'this person';
+  const words = removalWords(fullName(person) || name, isMe);
+
+  if (!asking) {
+    return (
+      <button type="button" className="text-button is-danger" onClick={() => { clear(); setAsking(true); }}>
+        {isMe ? 'Remove me from the tree' : `Remove ${name}`}
+      </button>
+    );
+  }
+  return (
+    <div className="confirm" role="alertdialog" aria-label={words.title}>
+      <h3>{words.title}</h3>
+      <p>{words.body}</p>
+      <div className="item-actions">
+        <button
+          type="button"
+          className="button is-danger"
+          disabled={busy}
+          onClick={() => void run(async () => {
+            await removePerson(store, person.id);
+            onRemoved(fullName(person) || name);
+          })}
+        >
+          {busy ? 'Removing…' : words.yes}
+        </button>
+        <button type="button" className="button" disabled={busy} onClick={() => setAsking(false)}>
+          Keep {isMe ? 'me' : name}
+        </button>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
   );
 }
 

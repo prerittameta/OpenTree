@@ -382,6 +382,121 @@ describe('a claim needs every close relative who has an account', () => {
   });
 });
 
+describe('a claim that nobody finishes answering runs out after 28 days', () => {
+  /** Makes every waiting claim start this long ago, as the project owner could. */
+  const startedAgo = (interval: string) => db.admin(`update claim_attempts set started_at = now() - interval '${interval}' where state = 'waiting'`);
+  const attempts = () => db.admin<{ state: string }>('select state from claim_attempts order by started_at');
+
+  it('is still waiting a minute before, and the relatives can still answer', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik']);
+      const { code } = await invite('mahesh', 'advik');
+      await redeem(db.user('advik'), code);
+      await startedAgo('27 days 23 hours 59 minutes');
+      expect(await myClaim(db.user('advik'))).toEqual([{ state: 'waiting', profile_id: db.person('advik') }]);
+      const [forSneha] = await requestsOf('sneha');
+      expect(forSneha).toMatchObject({ kind: 'claim', state: 'open' });
+      await answer('sneha', forSneha.request_id, true);
+      const [forRohit] = await requestsOf('rohit');
+      await answer('rohit', forRohit.request_id, true);
+      expect(await claimed('advik')).toEqual([db.user('advik')]);
+    });
+  });
+
+  it('says so to everyone who reads, before anything has written it down', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik']);
+      const { code } = await invite('mahesh', 'advik');
+      await redeem(db.user('advik'), code);
+      await startedAgo('28 days');
+      // Nothing that writes has run yet: the table still says waiting.
+      expect(await attempts()).toEqual([{ state: 'waiting' }]);
+      const [mine] = await db.act(db.user('advik'), (q) => q<{ state: string; started_at: Date; ended_at: Date }>('select * from my_claim()'));
+      expect(mine.state).toBe('expired');
+      expect(mine.ended_at.getTime() - mine.started_at.getTime()).toBe(28 * 24 * 3600 * 1000);
+      // The question put to the relatives is gone from their lists, and so are their lists' open questions.
+      expect(await requestsOf('sneha')).toEqual([]);
+      expect(await requestsOf('rohit')).toEqual([]);
+      expect(await claimed('advik')).toEqual([]);
+    });
+  });
+
+  it('can no longer be answered, and the profile is not claimed by a late yes', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik']);
+      const { code } = await invite('mahesh', 'advik');
+      await redeem(db.user('advik'), code);
+      const [forSneha] = await requestsOf('sneha');
+      const [forRohit] = await requestsOf('rohit');
+      await answer('rohit', forRohit.request_id, true);
+      await startedAgo('28 days');
+      for (const accept of [true, false]) {
+        await db.act(db.user('sneha'), async (q) => expect((await refusedCall(q, 'answer_request', { request_id: forSneha.request_id, accept })).code).toBe(DENIED));
+      }
+      expect(await claimed('advik')).toEqual([]);
+      expect(await attempts()).toEqual([{ state: 'expired' }]);
+      expect(await myClaim(db.user('advik'))).toEqual([{ state: 'expired', profile_id: db.person('advik') }]);
+      // The old code was used up when the claim started, so it does not start another.
+      await db.act(db.user('advik'), async (q) => expect((await refusedCall(q, 'redeem_invitation', { code })).message).toBe(SAME_REFUSAL));
+      // Nothing to give up any more.
+      await db.act(db.user('advik'), async (q) => expect((await refusedCall(q, 'cancel_claim')).code).toBe(DENIED));
+    });
+  });
+
+  it('frees the account and the profile, so the family can send it again and the same people are asked again', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik']);
+      const first = await invite('mahesh', 'advik');
+      await redeem(db.user('advik'), first.code);
+      await startedAgo('29 days');
+      // A new invitation is made while the old claim is still on the books; it works.
+      const again = await invite('mahesh', 'advik');
+      expect(again.code).not.toBe(first.code);
+      await db.act(db.user('advik'), async (q) => {
+        const [shown] = await call(q, 'preview_invitation', { code: again.code });
+        expect(shown).toMatchObject({ profile_given: expect.any(String) });
+      });
+      expect(await redeem(db.user('advik'), again.code)).toEqual([{ status: 'waiting', profile_id: db.person('advik') }]);
+      expect((await attempts()).map((a) => a.state)).toEqual(['expired', 'waiting']);
+      const asked = await requestsOf('sneha');
+      expect(asked.filter((r) => r.state === 'open')).toHaveLength(1);
+      expect(asked.filter((r) => r.state === 'withdrawn')).toHaveLength(1);
+      await answer('sneha', asked.find((r) => r.state === 'open')!.request_id, true);
+      await answer('rohit', (await requestsOf('rohit')).find((r) => r.state === 'open')!.request_id, true);
+      expect(await claimed('advik')).toEqual([db.user('advik')]);
+    });
+  });
+
+  it('frees an account that had run out to claim a different profile', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik', 'anvi']);
+      const first = await invite('mahesh', 'advik');
+      await redeem(db.user('advik'), first.code);
+      await startedAgo('28 days');
+      const other = await invite('mahesh', 'anvi');
+      expect((await redeem(db.user('advik'), other.code))[0]).toMatchObject({ status: 'waiting', profile_id: db.person('anvi') });
+    });
+  });
+
+  it('gives away nothing the database withheld: the expired state and the lists read the same to people with no part in it', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik']);
+      const { code } = await invite('mahesh', 'advik');
+      await redeem(db.user('advik'), code);
+      await startedAgo('28 days');
+      const before = await snapshot(['mahesh', 'arjun', 'aditi', 'k_raj']);
+      // Writing the ending down changes nothing anybody else reads.
+      await db.act(db.user('advik'), (q) => q('select * from my_claim()'));
+      await db.act(NO_CLAIM_USER, (q) => q('select * from my_claim()'));
+      const another = await invite('mahesh', 'advik');
+      await db.act(NO_CLAIM_USER, (q) => call(q, 'preview_invitation', { code: another.code }));
+      expect(await attempts()).toEqual([{ state: 'expired' }]);
+      expect(await snapshot(['mahesh', 'arjun', 'aditi', 'k_raj'])).toEqual(before);
+      expect(await db.act(db.user('advik'), (q) => q('select 1 from people'))).toEqual([]);
+    });
+  });
+});
+
 describe('what the review found', () => {
   it('still asks a close relative who has removed themselves, and waits until they are back to answer', async () => {
     await db.sandbox(async () => {

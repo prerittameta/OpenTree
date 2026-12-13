@@ -347,7 +347,44 @@ describe('adding relatives', () => {
     });
   });
 
-  it('adds a child of two parents to both their families when the caller may act for both', async () => {
+  it('lets a member who is not an admin build out their own corner: parents, a sibling, children with their partner', async () => {
+    // Megha married into the Sharmas and looks after nothing. Her husband has no account here.
+    await unclaimed(['karan'], () =>
+      db.as(db.user('megha'), async (q) => {
+        const me = db.person('megha');
+        const mum = await add(q, { base_id: me, kind: 'parent', given: 'Mum', gender: 'f', deceased: true });
+        const dad = await add(q, { base_id: me, kind: 'parent', given: 'Dad', gender: 'm' });
+        const sis = await add(q, { base_id: me, kind: 'sibling', given: 'Sis', gender: 'f' });
+        const kid1 = await add(q, { base_id: me, kind: 'child', given: 'First', other_parent_id: db.person('karan') });
+        const kid2 = await add(q, { base_id: me, kind: 'child', given: 'Second', other_parent_id: db.person('karan') });
+        expect((await q('select parent_id from parent_links where child_id = any ($1::uuid[])', [[me, sis]])).map((r) => r.parent_id).sort()).toEqual([mum, dad, mum, dad].sort());
+        expect((await q('select parent_id from parent_links where child_id = any ($1::uuid[])', [[kid1, kid2]])).map((r) => db.nameOf(String(r.parent_id))).sort()).toEqual(['karan', 'karan', 'megha', 'megha']);
+        expect((await q('select person_id from family_members where person_id = any ($1::uuid[])', [[mum, dad, sis, kid1, kid2]])).length).toBe(5);
+        // She may add relatives of herself, not of the profiles she added: those are for an admin, as in the prototype.
+        expect((await refusedCall(q, 'add_relative', { base_id: mum, kind: 'parent', given: 'Granny' })).code).toBe(DENIED);
+      }),
+    );
+  });
+
+  it('refuses a new relative who would end up in no family the caller belongs to', async () => {
+    // Neel Verma is the father of Zoya, a child in the Sharma family, where he has no part.
+    await unclaimed(['n_zoya'], () =>
+      db.as(db.user('v_neel'), async (q) => {
+        expect((await q('update person_about set city = city where person_id = $1 returning 1', [db.person('n_zoya')])).length).toBe(1);
+        for (const kind of ['child', 'partner', 'parent']) {
+          expect((await refusedCall(q, 'add_relative', { base_id: db.person('n_zoya'), kind, given: 'New' })).code, kind).toBe(DENIED);
+        }
+      }),
+    );
+    // Sam belongs to no family at all, so his relatives start with none either, and he can still see them.
+    await db.as(db.user('k_sam'), async (q) => {
+      const child = await add(q, { base_id: db.person('k_sam'), kind: 'child', given: 'New', birth_year: 2026 });
+      expect(await q('select id from people where id = $1', [child])).toEqual([{ id: child }]);
+      expect((await q('update person_about set city = $2 where person_id = $1 returning 1', [child, 'Kolkata'])).length).toBe(1);
+    });
+  });
+
+  it('adds a child of two parents to both their families', async () => {
     // Ishita and their two small children have no accounts here; Arjun, her husband, is an admin of a family they are in.
     await unclaimed(['ishita', 'kabir', 'myra'], () =>
       db.as(db.user('arjun'), async (q) => {

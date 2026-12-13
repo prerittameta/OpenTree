@@ -212,6 +212,34 @@ create table public.person_visibility (
 );
 comment on table public.person_visibility is 'Who may see each group of a person''s details, where it differs from the default.';
 
+-- Close every table at once, before anything else is built on it, so that no table
+-- is ever open, not even if this file were to stop halfway. Supabase hands new
+-- tables in the public schema to the anon and authenticated roles: take that back.
+-- The rules that open each table again are in section 5 and the grants in section 7.
+alter table public.families enable row level security;
+alter table public.people enable row level security;
+alter table public.family_members enable row level security;
+alter table public.family_admins enable row level security;
+alter table public.family_links enable row level security;
+alter table public.parent_links enable row level security;
+alter table public.unions enable row level security;
+alter table public.union_details enable row level security;
+alter table public.person_claims enable row level security;
+alter table public.person_identity enable row level security;
+alter table public.person_about enable row level security;
+alter table public.person_heritage enable row level security;
+alter table public.person_birthday enable row level security;
+alter table public.person_personal enable row level security;
+alter table public.person_contact enable row level security;
+alter table public.person_visibility enable row level security;
+
+revoke all on table
+  public.families, public.people, public.family_members, public.family_admins, public.family_links,
+  public.parent_links, public.unions, public.union_details, public.person_claims,
+  public.person_identity, public.person_about, public.person_heritage, public.person_birthday,
+  public.person_personal, public.person_contact, public.person_visibility
+from public, anon, authenticated;
+
 -- ---------------------------------------------------------------------------
 -- 3. Keeping the data in shape
 -- ---------------------------------------------------------------------------
@@ -583,23 +611,6 @@ $$;
 -- 5. Row-level security: every table is closed, then opened rule by rule
 -- ---------------------------------------------------------------------------
 
-alter table public.families enable row level security;
-alter table public.people enable row level security;
-alter table public.family_members enable row level security;
-alter table public.family_admins enable row level security;
-alter table public.family_links enable row level security;
-alter table public.parent_links enable row level security;
-alter table public.unions enable row level security;
-alter table public.union_details enable row level security;
-alter table public.person_claims enable row level security;
-alter table public.person_identity enable row level security;
-alter table public.person_about enable row level security;
-alter table public.person_heritage enable row level security;
-alter table public.person_birthday enable row level security;
-alter table public.person_personal enable row level security;
-alter table public.person_contact enable row level security;
-alter table public.person_visibility enable row level security;
-
 -- Each rule compares a row with a list worked out once for the request. Written
 -- as "= any (array(...))" so that Postgres can look rows up by their key instead of
 -- reading the whole table.
@@ -800,15 +811,18 @@ $$;
 
 -- Add a new parent, partner, sibling or child of someone. Returns the new person's id.
 --
--- A new relative becomes close family to people already in the tree, and whoever
--- later claims the new profile inherits that. So the caller must be able to act for
--- every person who gains a close relative by it: each is the caller, or a profile
--- with no account that the caller may edit. Nobody is given a relative behind their back.
---   * child: the person, the other parent if one is named, and the children either
+-- The caller must be able to act for that person: be them, or be allowed to edit
+-- their profile while it has no account of its own.
+--
+-- A new relative also becomes close family to others already in the tree, and
+-- whoever later claims the new profile inherits that. So nobody who has an account
+-- is given a close relative behind their back. Apart from the caller, none of these
+-- may have an account:
+--   * child: the other parent if one is named, and the children either parent
 --     already has, who gain a brother or sister.
---   * sibling: the person, each of their parents by birth, and those parents' children.
---   * parent: the person and the parent they already have.
---   * partner: the person. Pass married = false for partners who are together without marrying.
+--   * sibling: the person's parents by birth, and those parents' other children.
+--   * parent: the parent the person already has.
+--   * partner: nobody else. Pass married = false for partners who are together without marrying.
 -- The new person joins those of the same families that the caller belongs to.
 -- Adding a second parent does not record a marriage between the two parents.
 create function public.add_relative(
@@ -831,6 +845,7 @@ declare
   v_parents uuid[];
   v_touched uuid[];
   v_locked uuid[] := '{}';
+  v_wanted uuid[];
   v_new uuid;
   v_union uuid;
   v_earlier integer;
@@ -893,8 +908,9 @@ begin
       v_touched := v_touched || v_parents;
     end if;
 
-    -- This also refuses when someone involved is outside the caller's tree.
-    if exists (select 1 from unnest(v_touched) as t(id) where not coalesce(private.acts_for(t.id), false)) then
+    -- Everyone else who gains a close relative must be without an account.
+    if exists (select 1 from public.person_claims c
+                where c.person_id = any (v_touched) and c.user_id is distinct from auth.uid()) then
       raise exception 'You are not allowed to do this.' using errcode = '42501';
     end if;
     if kind = 'parent' and cardinality(v_parents) >= 2 then
@@ -907,11 +923,16 @@ begin
   end loop;
 
   -- The families of the people the new person belongs with, as far as the caller is
-  -- in them too: nobody places a profile in a family they have no part in.
-  select coalesce(array_agg(distinct m.family_id), '{}') into v_families
+  -- in them too: nobody places a profile in a family they have no part in, and
+  -- nobody leaves one outside every family where no one could see or edit it.
+  select coalesce(array_agg(distinct m.family_id), '{}') into v_wanted
     from public.family_members m
-   where (m.person_id = base_id or (kind = 'child' and m.person_id = other_parent_id))
-     and m.family_id in (select private.my_families());
+   where m.person_id = base_id or (kind = 'child' and m.person_id = other_parent_id);
+  select coalesce(array_agg(f), '{}') into v_families
+    from unnest(v_wanted) as f where f in (select private.my_families());
+  if cardinality(v_wanted) > 0 and cardinality(v_families) = 0 then
+    raise exception 'You are not allowed to do this.' using errcode = '42501';
+  end if;
 
   v_new := private.new_person(given, surname, gender, deceased, birth_year, birth_month, birth_day, v_families);
 
@@ -972,6 +993,8 @@ begin
       raise exception 'You are not allowed to do this.' using errcode = '42501';
     end if;
     if v_round = 1 then
+      -- One at a time, so two requests cannot close a circle between them.
+      perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('open_tree.add_step_parent'));
       perform 1 from public.people p
         where p.id in (add_step_parent.child_id, add_step_parent.step_parent_id) order by p.id for update;
     end if;
@@ -1099,15 +1122,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 7. Privileges
 -- ---------------------------------------------------------------------------
--- Supabase hands new tables and functions in the public schema to the anon and
--- authenticated roles. Take all of that back, then grant only what the rules need.
-
-revoke all on table
-  public.families, public.people, public.family_members, public.family_admins, public.family_links,
-  public.parent_links, public.unions, public.union_details, public.person_claims,
-  public.person_identity, public.person_about, public.person_heritage, public.person_birthday,
-  public.person_personal, public.person_contact, public.person_visibility
-from public, anon, authenticated;
+-- The tables were closed in section 2. Grant only what the rules need, and take
+-- back what Supabase and Postgres hand out for new functions.
 
 grant select on table
   public.families, public.people, public.family_members, public.family_admins, public.family_links,
@@ -1183,16 +1199,20 @@ declare
   v_column record;
 begin
   for v_column in
-    select c.relname, a.attname
+    select c.relname, a.attname, pg_catalog.pg_get_userbyid(c.relowner) = current_user as mine
       from pg_catalog.pg_class c
       join pg_catalog.pg_namespace n on n.oid = c.relnamespace
       join pg_catalog.pg_attribute a on a.attrelid = c.oid
      where n.nspname = 'public' and c.relkind in ('r', 'p')
        and a.attnum > 0 and not a.attisdropped
        and a.attstattarget is distinct from 0
-       and pg_catalog.pg_get_userbyid(c.relowner) = current_user
   loop
-    execute format('alter table public.%I alter column %I set statistics 0', v_column.relname, v_column.attname);
+    if v_column.mine then
+      execute format('alter table public.%I alter column %I set statistics 0', v_column.relname, v_column.attname);
+    else
+      -- A table made by another role cannot be changed from here. Say so rather than pass over it.
+      raise warning 'Statistics are still kept for public.%.%, which belongs to another role.', v_column.relname, v_column.attname;
+    end if;
   end loop;
 end;
 $$;

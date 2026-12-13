@@ -231,6 +231,13 @@ export const DATABASE_WORDS = new Set([
   'A family always knows who its own members are.',
   'Choose a level that still includes you.',
   'List each of this person’s children once, eldest first.',
+  'Nobody needs to be asked here. Add them directly.',
+  'Nobody needs to be asked here. Change it directly.',
+  'A death cannot be recorded for someone who has an account.',
+  'Say how it ended, or leave the date out.',
+  'Only a marriage can end in a divorce.',
+  'Count marriages from 1.',
+  'A family needs an admin. Make someone else an admin first.',
 ]);
 
 /** Why the server turned something down, in plain words. `notAllowed` says it for a plain "no". */

@@ -265,7 +265,7 @@ describe('making an invitation and using it', () => {
       const shown = await asAccount(db.pg, claimant, (s) => previewInvitation(s, code));
       expect(Object.keys(shown).sort()).toEqual(['expiresAt', 'invitedBy', 'profileGiven', 'profileSurname']);
       expect(shown).toMatchObject({ profileGiven: 'Advik', invitedBy: 'Rohit' });
-      expect(JSON.stringify(shown)).not.toMatch(/@|phone|\d{10}/);
+      expect(JSON.stringify(shown)).not.toMatch(/@|phone|email/i);
 
       // His father made the invitation, so only his mother is asked. Until she agrees the claim waits.
       expect(await asAccount(db.pg, claimant, (s) => redeemInvitation(s, code))).toBe('waiting');

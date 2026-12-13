@@ -184,6 +184,10 @@ npx --yes supabase@3.6.0 db push --remote="$SUPABASE_DB_URL" --yes
 
 `SUPABASE_DB_URL` is the "Session pooler" address from the project's Connect dialog, with the password filled in.
 
+The migration was applied to the hosted project "OpenTree" on 13 December 2026. Afterwards `node scripts/check-hosted.mjs` passed: all 16 tables are there, and every read, write and function call from a browser that is not signed in was refused.
+
+The project runs in Sydney (`ap-southeast-2`). For relatives in India that is slower than it needs to be: a first request from Delhi took about 0.3 seconds. Mumbai (`ap-south-1`) is the nearest region. A Supabase project cannot change region; moving means making a new project there and applying the migration again, which is cheap while the database is empty.
+
 ## What the app cannot show yet
 
 The prototype's screens and its tree format (`src/types.ts`) know one kind of couple and one kind of parent. Until they are extended, the app cannot show or record:
@@ -199,17 +203,30 @@ The prototype's screens and its tree format (`src/types.ts`) know one kind of co
 
 A child with one known parent already works in the prototype.
 
+## Decisions made
+
+The project owner decided these on 13 December 2026. **The migration that is applied does not do them yet**; it still makes the stricter choice described above. A follow-up migration will bring the database in line.
+
+1. **Gender and the order of brothers and sisters are visible to anyone who can see the card at all**, locked or not, so that relation names (niece, nephew, ताऊ, चाचा) stay correct. This is the order among siblings, elder or younger, not the year of birth, which stays with *Age and blood group*. Today the database hides gender with the name and hands out no order.
+2. **The same family can see that a marriage ended. How it ended, by divorce or separation, stays visible only to the two partners and the people both chose**, that is, those both let see their *Age and blood group*. Today the database hides a divorced or separated couple entirely from everyone else.
+
+To settle before the follow-up migration is written:
+
+- For decision 2, "the same family" will be read as someone who shares a family space with **both** partners, unless told otherwise. A former partner who was never in the family space is not in the family's tree at all, so nothing about that couple shows either way.
+- A marriage that ended because a partner died is not treated as private: whoever can see that the person has passed away can see it.
+- Decision 2 does not change who is close family: a divorced or separated couple still stop being close family to each other.
+
 ## Decisions still open
 
 Where the project had no rule, the stricter choice was made. Each of these is a question for the project owner:
 
 **Reading**
 
-1. **Gender on a locked card.** The app names the relation on a locked card (niece, nephew), which gives away gender. The database treats gender as part of *Name and photo*, so it is hidden with the name. Should gender show on a locked card?
-2. **Order of brothers and sisters.** The app places siblings eldest first and names elder and younger uncles (ताऊ, चाचा), using birth years that the privacy rules hide. The database does not hand out the order where it hides the year. Should the order be shown to everyone who can see the cards?
+1. *Decided, see above.* Gender on a locked card.
+2. *Decided, see above.* Order of brothers and sisters.
 3. **A locked card with a wider group.** If someone's name is for the family only but another group is set to linked families, `privacy.ts` alone says a linked family may see that group, while the app's screen shows a locked card. The database follows the screen and shows nothing. Is that right?
-4. **Who sees a couple's details** (married or not, the order, the dates, whether and how it ended). For now: the two partners, and anyone both partners let see their *Age and blood group*. Should the wider family see them?
-5. **A divorce or separation is hidden** from everyone who may not read the couple's details, and it ends the two being close family, so a former husband no longer sees a former wife's phone number. Is that what you want, also when they have children together?
+4. **Who sees a couple's other details** (married or not, which marriage came first, the dates). For now: the two partners, and anyone both partners let see their *Age and blood group*. That a marriage ended, and how, is decided above. Should the family also see whether a couple is married and which marriage came first?
+5. **A divorce or separation ends the two being close family**, so a former husband no longer sees a former wife's phone number. Is that what you want, also when they have children together?
 6. **Step-parents are not close family.** A step-parent and a step-child see of each other what the family sees. Should they count as close?
 7. **The day someone turns 18** is taken from the server's clock, which runs on UTC, not the viewer's device.
 

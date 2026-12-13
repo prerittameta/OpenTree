@@ -54,6 +54,12 @@ const SUPABASE_SHIM = `
   alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 `;
 
+/**
+ * The functions a signed-in account reads from as if they were tables. The
+ * comparison with the app covers them the same way.
+ */
+export const READ_FUNCTIONS = ['ended_unions', 'sibling_order'];
+
 export const GROUPS: FieldGroup[] = ['identity', 'about', 'heritage', 'birthday', 'personal', 'contact'];
 export const LEVELS: Visibility[] = ['me', 'close', 'family', 'linked'];
 
@@ -145,6 +151,11 @@ export function testTree(): TestTree {
   couple('k_bal', 'k_mira', '2020', { kind: 'partners', endedBy: 'separation', endedOn: '2023-03' });
   couple('k_bal', 'k_zoe', '2024', { kind: 'partners' });
   data.steps.push(['k_ria', 'k_raj'], ['k_tara', 'k_zoe']);
+
+  // Three marriages in the sample family ended when a husband or wife passed away.
+  data.unionMeta.u_ramprasad_savitri = { kind: 'married', endedBy: 'death', endedOn: '2009-11-18' };
+  data.unionMeta.u_dinesh_anita = { kind: 'married', endedBy: 'death', endedOn: '1997-08-22' };
+  data.unionMeta.u_harishankar_shanti = { kind: 'married', endedBy: 'death', endedOn: '2018-04-09' };
 
   data.families.push(
     { id: 'gupta', name: 'Gupta', nativeName: 'गुप्ता परिवार', color: 'marigold', admins: ['g_ravi'] },
@@ -296,11 +307,11 @@ export async function openDb(): Promise<Db> {
   for (const p of data.people) {
     const id = db.person(p.id);
     const born = birthParts(p);
-    await run('insert into people (id) values ($1)', [id]);
+    await run('insert into people (id, gender) values ($1, $2)', [id, p.gender]);
     await run(
       `update person_identity set given = $2, surname = $3, maiden_name = $4, native_name = $5, nickname = $6,
-              gender = $7, photo = $8, deceased = $9, death_date = $10 where person_id = $1`,
-      [id, p.given, p.surname, p.maidenName ?? null, p.nativeName ?? null, p.nickname ?? null, p.gender, p.photo ?? null, !!p.deceased, p.deathDate ?? null],
+              photo = $7, deceased = $8, death_date = $9 where person_id = $1`,
+      [id, p.given, p.surname, p.maidenName ?? null, p.nativeName ?? null, p.nickname ?? null, p.photo ?? null, !!p.deceased, p.deathDate ?? null],
     );
     await run('update person_about set occupation = $2, city = $3, bio = $4 where person_id = $1', [id, p.occupation ?? null, p.city ?? null, p.bio ?? null]);
     await run('update person_heritage set gotra = $2, kuldevta = $3, native_village = $4, rashi = $5, nakshatra = $6 where person_id = $1', [

@@ -4,7 +4,7 @@
  * table, view or function arrives without rules, so nothing slips in unprotected.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { GROUP_TABLE, publicRelations } from './expected';
+import { GROUP_TABLE, publicTables } from './expected';
 import { openDb, type Db } from './harness';
 
 let db: Db;
@@ -13,14 +13,15 @@ beforeAll(async () => {
 }, 120_000);
 
 /** The functions a browser may call. Everything else is refused. */
-const CALLABLE = ['add_relative', 'add_step_parent', 'set_union', 'set_visibility', 'start_family'];
+const CALLABLE = ['add_relative', 'add_step_parent', 'ended_unions', 'set_union', 'set_visibility', 'sibling_order', 'start_family'];
 
 /** The helpers the table rules call on the viewer's behalf. Each answers only about the caller. */
 const RULE_HELPERS = ['can_write_identity', 'my_families', 'my_tree', 'visible_families', 'visible_people', 'visible_union_details', 'visible_unions', 'writable_people'];
 
 /** The columns a signed-in account may change directly; everything else goes through a function. */
 const UPDATABLE: Record<string, string[]> = {
-  person_identity: ['death_date', 'deceased', 'gender', 'given', 'maiden_name', 'native_name', 'nickname', 'photo', 'surname'],
+  people: ['gender'],
+  person_identity: ['death_date', 'deceased', 'given', 'maiden_name', 'native_name', 'nickname', 'photo', 'surname'],
   person_about: ['bio', 'city', 'occupation'],
   person_heritage: ['gotra', 'kuldevta', 'nakshatra', 'native_village', 'rashi'],
   person_birthday: ['birth_day', 'birth_month'],
@@ -65,6 +66,8 @@ describe('the access rules as the database records them', () => {
         `select public.add_step_parent(child_id => '${db.person('arjun')}', step_parent_id => '${db.person('aditi')}')`,
         `select public.set_union(target_union => '${db.union('arjun', 'ishita')}', new_kind => 'married')`,
         `select public.set_visibility(target_person => '${db.person('arjun')}', target_group => 'contact', new_level => 'linked')`,
+        `select * from public.sibling_order()`,
+        `select * from public.ended_unions()`,
         `select private.my_tree()`,
         `select private.visible_people('identity')`,
       ]) {
@@ -74,7 +77,7 @@ describe('the access rules as the database records them', () => {
   });
 
   it('lets a signed-in account read through the rules, change only details columns, and nothing more', async () => {
-    const tables = await publicRelations(db);
+    const tables = await publicTables(db);
     const rows = await db.admin<{ relname: string; privilege: string }>(
       `select c.relname, p as privilege
          from pg_class c join pg_namespace n on n.oid = c.relnamespace,
@@ -101,7 +104,7 @@ describe('the access rules as the database records them', () => {
     expect(got).toEqual(UPDATABLE);
   });
 
-  it('lets a signed-in account call only the five functions and the helpers the rules need', async () => {
+  it('lets a signed-in account call only the seven functions and the helpers the rules need', async () => {
     const rows = await db.admin<{ schema: string; proname: string }>(
       `select n.nspname as schema, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'private') and has_function_privilege('authenticated', p.oid, 'execute') order by 1, 2`,

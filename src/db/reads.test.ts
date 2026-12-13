@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { closeness, type Closeness } from '../lib/privacy';
 import type { FieldGroup } from '../types';
-import { GROUP_TABLE, differences, expectedFor, graphOf, publicRelations, readEverything, sees } from './expected';
+import { GROUP_TABLE, differences, elderByApp, expectedFor, graphOf, publicRelations, readEverything, readSql, sees } from './expected';
 import { GROUPS, NO_CLAIM_USER, openDb, type Db, type Row } from './harness';
 
 let db: Db;
@@ -78,7 +78,7 @@ describe('a family admin', () => {
     const got = await db.as(db.user('mahesh'), (q) => readEverything(db, q, ['people', 'family_members', 'parent_links', 'unions']));
     const sharmas = db.data.people.filter((p) => p.families.includes('sharma'));
     for (const p of sharmas) {
-      expect(got.people).toContainEqual({ id: p.id });
+      expect(got.people).toContainEqual({ id: p.id, gender: p.gender });
       expect(got.family_members).toContainEqual({ family_id: 'sharma', person_id: p.id });
       // A parent from outside the family, such as Zoya's father, is not part of the family's structure.
       for (const parent of p.parents.filter((id) => sharmas.some((s) => s.id === id))) {
@@ -106,7 +106,7 @@ describe('a family admin', () => {
 });
 
 describe('a locked card', () => {
-  it('gives away only its place in the tree and its families', async () => {
+  it('gives away only its place in the tree, its families, its gender and its place among its siblings', async () => {
     const g = graphOf(db.data);
     let locked = 0;
     for (const viewer of everyone) {
@@ -114,16 +114,24 @@ describe('a locked card', () => {
       if (!hidden.length) continue;
       const raw: Record<string, Row[]> = {};
       await db.as(db.user(viewer), async (q) => {
-        for (const table of tables) raw[table] = await q(`select * from public.${table}`);
+        for (const table of tables) raw[table] = await q(readSql(table));
       });
       const everything = JSON.stringify(raw);
       for (const p of hidden) {
         locked++;
         const id = db.person(p.id);
         const mentions = tables.filter((table) => raw[table].some((row) => Object.values(row).includes(id)));
-        // The card itself, the family rings around it, and the lines to parents, children and partner.
-        expect(mentions.filter((t) => !['people', 'family_members', 'parent_links', 'unions'].includes(t)), `${viewer} looking at ${p.id}`).toEqual([]);
+        // The card itself, the family rings around it, the lines to parents, children and partner,
+        // and which sibling is the elder.
+        expect(mentions.filter((t) => !['people', 'family_members', 'parent_links', 'unions', 'sibling_order'].includes(t)), `${viewer} looking at ${p.id}`).toEqual([]);
         for (const row of raw.parent_links.filter((r) => Object.values(r).includes(id))) expect(row.kind).toBe('birth');
+        // The card says who it is by id and gender, so the relation can be named, and nothing more.
+        expect(raw.people.filter((r) => r.id === id)).toEqual([{ id, gender: p.gender }]);
+        // The order is a small whole number, never a date.
+        for (const row of raw.sibling_order.filter((r) => Object.values(r).includes(id))) {
+          expect(Object.keys(row).sort()).toEqual(['birth_order', 'child_id', 'parent_id']);
+          expect(row.birth_order === null || (Number.isInteger(row.birth_order) && Number(row.birth_order) < 20)).toBe(true);
+        }
         // Nothing that is theirs alone appears anywhere, in any table.
         for (const secret of [p.nativeName, p.email, p.phone, p.bio, p.occupation]) {
           if (secret && db.data.people.filter((other) => JSON.stringify(other).includes(secret)).length === 1) {
@@ -141,16 +149,72 @@ describe('a locked card', () => {
     const tina = db.data.people.find((p) => p.id === 'g_tina')!;
     expect(closeness(db.data, g, 'prakash', 'g_tina')).toBe('linked');
     const got = await db.as(db.user('prakash'), (q) => readEverything(db, q, tables));
-    expect(got.people).toContainEqual({ id: 'g_tina' });
+    expect(got.people).toContainEqual({ id: 'g_tina', gender: 'f' });
     for (const group of GROUPS) expect((got[GROUP_TABLE[group]] as Row[]).some((r) => r.person_id === tina.id), group).toBe(false);
     expect((got.person_visibility as Row[]).some((r) => r.person_id === tina.id)).toBe(false);
+  });
+});
+
+describe('gender and which sibling is the elder', () => {
+  it('show on every card the viewer can see, so the app names relations as it does today', async () => {
+    const g = graphOf(db.data);
+    let pairs = 0;
+    for (const viewer of db.data.people.map((p) => p.id)) {
+      const got = await db.as(db.user(viewer), (q) => readEverything(db, q, ['people', 'sibling_order']));
+      const gender = new Map((got.people as Row[]).map((r) => [String(r.id), r.gender]));
+      // Gender: on every card in the tree, locked or not, and on no other.
+      for (const p of db.data.people) expect(gender.get(p.id), `${viewer} looking at ${p.id}`).toBe(closeness(db.data, g, viewer, p.id) === 'none' ? undefined : p.gender);
+      // Order: for every two children of one parent, the numbers say what the app's own comparison says.
+      const byParent = new Map<string, Row[]>();
+      for (const row of got.sibling_order as Row[]) byParent.set(String(row.parent_id), [...(byParent.get(String(row.parent_id)) ?? []), row]);
+      for (const rows of byParent.values()) {
+        for (const a of rows) {
+          for (const b of rows) {
+            if (a === b) continue;
+            const fromDb = a.birth_order === null || b.birth_order === null || a.birth_order === b.birth_order ? 0 : Number(a.birth_order) < Number(b.birth_order) ? 1 : -1;
+            expect(fromDb, `${viewer}: ${a.child_id} and ${b.child_id}`).toBe(elderByApp(db.data, String(a.child_id), String(b.child_id)));
+            pairs++;
+          }
+        }
+      }
+    }
+    expect(pairs).toBeGreaterThan(1000);
+  }, 120_000);
+
+  it('tell a linked family that a locked child is the elder daughter, and nothing about her age', async () => {
+    // Reyansh and Saanvi are small children of the Mishras. Mahesh, in the linked family, sees two locked cards.
+    const got = await db.as(db.user('mahesh'), (q) => readEverything(db, q, tables));
+    expect(got.people).toContainEqual({ id: 'reyansh', gender: 'm' });
+    expect(got.people).toContainEqual({ id: 'saanvi', gender: 'f' });
+    expect(got.sibling_order).toContainEqual({ parent_id: 'vikram', child_id: 'reyansh', birth_order: 1 });
+    expect(got.sibling_order).toContainEqual({ parent_id: 'vikram', child_id: 'saanvi', birth_order: 2 });
+    for (const child of ['reyansh', 'saanvi']) {
+      for (const group of GROUPS) expect((got[GROUP_TABLE[group]] as Row[]).some((r) => r.person_id === child), `${child} ${group}`).toBe(false);
+    }
+    expect(JSON.stringify(got).includes('2019') || JSON.stringify(got).includes('"birth_year":2022')).toBe(false);
+  });
+
+  it('count only the children the viewer can see, so the numbers do not give away a hidden sibling', async () => {
+    // Zoya's father Neel sees her, but not her mother's family; her mother sees both families.
+    // Dev's mother Lila sees only Dev among Raj's four children.
+    const lila = await db.as(db.user('k_lila'), (q) => readEverything(db, q, ['sibling_order']));
+    expect(lila.sibling_order).toEqual([
+      { parent_id: 'k_lila', child_id: 'k_dev', birth_order: 1 },
+      { parent_id: 'k_raj', child_id: 'k_dev', birth_order: 1 },
+    ]);
+    const raj = await db.as(db.user('k_raj'), (q) => readEverything(db, q, ['sibling_order']));
+    expect((raj.sibling_order as Row[]).filter((r) => r.parent_id === 'k_raj')).toEqual([
+      { parent_id: 'k_raj', child_id: 'k_anu', birth_order: 1 },
+      { parent_id: 'k_raj', child_id: 'k_bal', birth_order: 2 },
+      { parent_id: 'k_raj', child_id: 'k_dev', birth_order: 3 },
+    ]);
   });
 });
 
 describe('someone outside the family', () => {
   it('reads nothing at all without signing in', async () => {
     for (const table of tables) {
-      const error = await db.asAnon((q) => db.refused(q, `select * from public.${table}`));
+      const error = await db.asAnon((q) => db.refused(q, readSql(table)));
       expect(error.code, table).toBe('42501');
     }
   });
@@ -166,7 +230,7 @@ describe('someone outside the family', () => {
     for (const viewer of ['v_om', 'k_raj', 'k_sam']) {
       const raw = await db.as(db.user(viewer), async (q) => {
         const out: Row[] = [];
-        for (const table of tables) out.push(...(await q(`select * from public.${table}`)));
+        for (const table of tables) out.push(...(await q(readSql(table))));
         return JSON.stringify(out);
       });
       for (const p of sample) {
@@ -203,12 +267,91 @@ describe('marriages, partners and step-parents', () => {
     expect(has(anu.person_contact, { person_id: 'k_gita' })).toBe(false);
   });
 
-  it('does not tell a child of the second marriage that the first one happened', async () => {
+  it('tells a child of the second marriage that the first one ended, but not how', async () => {
+    // Bal shares the Kapoor family space with his father and his father's first wife.
     const bal = await read('k_bal');
-    expect(has(bal.unions, { partners: ['k_raj', 'k_sita'] })).toBe(false);
+    expect(has(bal.unions, { partners: ['k_raj', 'k_sita'] })).toBe(true);
+    expect(bal.ended_unions).toContainEqual({ partners: ['k_raj', 'k_sita'], by_death: false });
     expect(has(bal.union_details, { partners: ['k_raj', 'k_sita'] })).toBe(false);
-    expect(has(bal.unions, { partners: ['k_gita', 'k_raj'] })).toBe(true);
-    expect(has(bal.union_details, { partners: ['k_gita', 'k_raj'] })).toBe(true);
+    expect(JSON.stringify(bal).includes('divorce')).toBe(false);
+    // His own parents' marriage is his to read in full, and it has not ended.
+    expect(has(bal.union_details, { partners: ['k_gita', 'k_raj'], ended_by: null })).toBe(true);
+    expect(has(bal.ended_unions, { partners: ['k_gita', 'k_raj'] })).toBe(false);
+  });
+
+  it('tells the rest of the family space the same: ended, not how, and no other detail', async () => {
+    // Zoe is in the Kapoor family and close to neither Raj nor Sita.
+    const zoe = await read('k_zoe');
+    expect(has(zoe.unions, { partners: ['k_raj', 'k_sita'] })).toBe(true);
+    expect(zoe.ended_unions).toContainEqual({ partners: ['k_raj', 'k_sita'], by_death: false });
+    expect(has(zoe.union_details, { partners: ['k_raj', 'k_sita'] })).toBe(false);
+    expect(JSON.stringify(zoe).includes('divorce') || JSON.stringify(zoe).includes('separation')).toBe(false);
+    // The two partners, and their daughter who is close to both, read how it ended.
+    for (const viewer of ['k_raj', 'k_sita', 'k_anu']) {
+      const got = await read(viewer);
+      expect(has(got.union_details, { partners: ['k_raj', 'k_sita'], ended_by: 'divorce', ended_on: '1995' }), viewer).toBe(true);
+      expect(got.ended_unions, viewer).toContainEqual({ partners: ['k_raj', 'k_sita'], by_death: false });
+    }
+  });
+
+  it('tells a linked family nothing of a divorce, and a family nothing of a separation from someone outside it', async () => {
+    // The Vermas are linked to the Kapoors: they see Raj and Sita, not that the two were ever married.
+    const om = await read('v_om');
+    expect(has(om.people, { id: 'k_raj' }) && has(om.people, { id: 'k_sita' })).toBe(true);
+    expect(has(om.unions, { partners: ['k_raj', 'k_sita'] })).toBe(false);
+    expect(has(om.ended_unions, { partners: ['k_raj', 'k_sita'] })).toBe(false);
+    // Mira was never in the Kapoor family space, so the family sees neither her nor that Bal and she parted.
+    for (const viewer of ['k_raj', 'k_gita', 'k_zoe', 'k_anu']) {
+      const got = await read(viewer);
+      expect(has(got.unions, { partners: ['k_bal', 'k_mira'] }), viewer).toBe(false);
+      expect(has(got.ended_unions, { partners: ['k_bal', 'k_mira'] }), viewer).toBe(false);
+    }
+    // Bal and Mira are no longer in each other's tree at all, so neither is shown the other, nor the couple.
+    for (const viewer of ['k_bal', 'k_mira']) {
+      const got = await read(viewer);
+      expect(has(got.unions, { partners: ['k_bal', 'k_mira'] }), viewer).toBe(false);
+      expect(has(got.ended_unions, { partners: ['k_bal', 'k_mira'] }), viewer).toBe(false);
+      expect(has(got.union_details, { partners: ['k_bal', 'k_mira'] }), viewer).toBe(false);
+    }
+  });
+
+  it('shows that a marriage ended in a death to whoever can see that the husband or wife has passed away', async () => {
+    // Ramprasad's passing is on his card for his own family and for the linked family.
+    for (const viewer of ['mahesh', 'priya', 'prakash']) {
+      const got = await read(viewer);
+      expect(has(got.person_identity, { person_id: 'ramprasad', death_date: '2009-11-18' }), viewer).toBe(true);
+      expect(got.ended_unions, viewer).toContainEqual({ partners: ['ramprasad', 'savitri'], by_death: true });
+    }
+    // The dates and the rest stay with those both partners let in: Savitri's son, not her grandson's wife.
+    expect(has((await read('mahesh')).union_details, { partners: ['ramprasad', 'savitri'], ended_by: 'death' })).toBe(true);
+    expect(has((await read('pooja')).union_details, { partners: ['ramprasad', 'savitri'] })).toBe(false);
+    // Hari is outside every family space: only his wife and daughter can see that he has passed away.
+    expect((await read('k_ria')).ended_unions).toContainEqual({ partners: ['k_gita', 'k_hari'], by_death: true });
+    expect(has((await read('k_raj')).ended_unions, { partners: ['k_gita', 'k_hari'] })).toBe(false);
+  });
+
+  it('does not show that a marriage ended in a death to someone who cannot see who has passed away', async () => {
+    // With Shanti's name kept to her own family, the Sharmas see a locked card and a couple, not a widower.
+    const tree = structuredClone(db.data);
+    tree.people.find((p) => p.id === 'shanti')!.visibility = { identity: 'family' };
+    await db.sandbox(async () => {
+      await db.setLevels(tree);
+      const mahesh = await read('mahesh');
+      expect(has(mahesh.person_identity, { person_id: 'shanti' })).toBe(false);
+      expect(has(mahesh.unions, { partners: ['harishankar', 'shanti'] })).toBe(true);
+      expect(has(mahesh.ended_unions, { partners: ['harishankar', 'shanti'] })).toBe(false);
+      expect((await read('prakash')).ended_unions).toContainEqual({ partners: ['harishankar', 'shanti'], by_death: true });
+      expect(await differences(db, tree, ['mahesh', 'prakash', 'arjun', 'harishankar'], tables)).toEqual([]);
+    });
+  });
+
+  it('still ends the two being close family', async () => {
+    const g = graphOf(db.data);
+    expect(closeness(db.data, g, 'k_raj', 'k_sita')).toBe('family');
+    expect(closeness(db.data, g, 'k_bal', 'k_mira')).toBe('none');
+    const raj = await read('k_raj');
+    expect(has(raj.person_contact, { person_id: 'k_sita' })).toBe(false);
+    expect(has(raj.person_personal, { person_id: 'k_sita' })).toBe(false);
   });
 
   it('lets a former wife read her own ended marriage and nothing private of her former husband', async () => {
@@ -223,7 +366,7 @@ describe('marriages, partners and step-parents', () => {
   it('shows a former partner outside the family her child and nothing of the other parent', async () => {
     const mira = await read('k_mira');
     expect(has(mira.person_contact, { person_id: 'k_tara' })).toBe(true);
-    expect(mira.people).toEqual([{ id: 'k_mira' }, { id: 'k_tara' }]);
+    expect(mira.people).toEqual([{ id: 'k_mira', gender: 'f' }, { id: 'k_tara', gender: 'f' }]);
     expect(mira.unions).toEqual([]);
     expect(mira.union_details).toEqual([]);
     expect(mira.parent_links).toEqual([{ child_id: 'k_tara', parent_id: 'k_mira', kind: 'birth' }]);
@@ -235,7 +378,7 @@ describe('marriages, partners and step-parents', () => {
     expect(sam.union_details).toEqual([{ partners: ['k_anu', 'k_sam'], kind: 'partners', married_on: '2015', ended_by: null, ended_on: null, order: { k_anu: 1, k_sam: 1 } }]);
     expect(has(sam.person_contact, { person_id: 'k_anu' })).toBe(true);
     // He is in no family space, so the rest of her family is out of his sight.
-    expect(sam.people).toEqual([{ id: 'k_anu' }, { id: 'k_sam' }]);
+    expect(sam.people).toEqual([{ id: 'k_anu', gender: 'f' }, { id: 'k_sam', gender: 'm' }]);
   });
 
   it('treats two parents who never married as close family, with no couple recorded', async () => {
@@ -264,7 +407,7 @@ describe('marriages, partners and step-parents', () => {
     expect((await read('k_bal')).parent_links).toContainEqual({ child_id: 'k_tara', parent_id: 'k_zoe', kind: 'step' });
     // A linked family sees Tara, a child, as a locked card, so not who her step-mother is.
     const om = await read('v_om');
-    expect(has(om.people, { id: 'k_tara' })).toBe(true);
+    expect(has(om.people, { id: 'k_tara', gender: 'f' })).toBe(true);
     expect(has(om.parent_links, { child_id: 'k_tara', kind: 'step' })).toBe(false);
   });
 
@@ -288,6 +431,18 @@ describe('the tests themselves', () => {
     expect(await leaksWith(`alter policy "Read age and blood group when allowed" on person_personal using (person_id in (select private.visible_people('birthday')))`)).toBeGreaterThan(0);
     expect(await leaksWith(`alter policy "Couples in my tree" on unions using (partner_a in (select private.my_tree()) and partner_b in (select private.my_tree()))`)).toBeGreaterThan(0);
     expect(await leaksWith(`alter policy "Details of couples I am part of or close to both of" on union_details using (union_id in (select private.visible_unions()))`)).toBeGreaterThan(0);
+    // The two functions that answer like tables are compared as well.
+    expect(
+      await leaksWith(`create or replace function public.ended_unions() returns table (union_id uuid, by_death boolean) language sql stable security definer set search_path = '' as
+        $f$ select u.id, d.ended_by = 'death' from public.unions u join public.union_details d on d.union_id = u.id
+             where d.ended_by is not null and u.partner_a = any (array(select private.my_tree())) and u.partner_b = any (array(select private.my_tree())) $f$`),
+    ).toBeGreaterThan(0);
+    expect(
+      await leaksWith(`create or replace function public.sibling_order() returns table (parent_id uuid, child_id uuid, birth_order integer) language sql stable security definer set search_path = '' as
+        $f$ select l.parent_id, l.child_id, (dense_rank() over (partition by l.parent_id order by pp.birth_year))::integer
+              from public.parent_links l join public.person_personal pp on pp.person_id = l.child_id
+             where l.kind = 'birth' and l.parent_id = any (array(select private.my_tree())) $f$`),
+    ).toBeGreaterThan(0);
     expect(await leaksWith(`alter table person_about disable row level security`)).toBeGreaterThan(0);
     // And with nothing loosened, nothing is reported.
     expect(await leaksWith('select 1')).toBe(0);

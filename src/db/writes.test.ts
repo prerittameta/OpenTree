@@ -6,7 +6,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FieldGroup } from '../types';
-import { GROUP_TABLE, expectedWritable, publicRelations } from './expected';
+import { GROUP_TABLE, expectedWritable, publicRelations, readSql } from './expected';
 import { GROUPS, NO_CLAIM_USER, openDb, type Db, type Query, type Row } from './harness';
 
 let db: Db;
@@ -79,6 +79,25 @@ describe('editing details', () => {
     expect((await db.admin('select phone from person_contact where person_id = $1', [db.person('mahesh')]))[0].phone).not.toBe('0');
   });
 
+  it('lets gender be changed by exactly those who may change the name, and nothing else on the card', async () => {
+    const wrong: string[] = [];
+    for (const viewer of db.data.people.map((p) => p.id)) {
+      await db.as(db.user(viewer), async (q) => {
+        const got = (await q<{ id: string }>('update people set gender = gender returning id')).map((r) => db.nameOf(r.id)).sort();
+        const want = expectedWritable(db.data, viewer, 'identity');
+        if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${viewer} changing gender: reached ${got.join(' ')}, expected ${want.join(' ')}`);
+      });
+    }
+    expect(wrong).toEqual([]);
+    await db.as(db.user('aditi'), async (q) => {
+      expect(await q('update people set gender = $1 where id = $2 returning gender', ['o', db.person('aditi')])).toEqual([{ gender: 'o' }]);
+      // Her uncle's card is in her tree, so she can read his gender, but it is not hers to change.
+      expect(await q('select gender from people where id = $1', [db.person('mahesh')])).toEqual([{ gender: 'm' }]);
+      expect(await q('update people set gender = $1 where id = $2 returning gender', ['o', db.person('mahesh')])).toEqual([]);
+      expect((await db.refused(q, 'update people set id = gen_random_uuid() where id = $1', [db.person('aditi')])).code).toBe(DENIED);
+    });
+  }, 120_000);
+
   it('never lets a row of details be moved to another person', async () => {
     await db.as(db.user('arjun'), async (q) => {
       for (const group of GROUPS) {
@@ -128,6 +147,7 @@ describe('widening your own view by writing', () => {
           ['delete from person_visibility', []],
           // Add or remove people and their details outside the functions.
           ['insert into people default values', []],
+          ['update people set id = $1', [prakash]],
           ['delete from people', []],
           ['insert into person_contact (person_id) values ($1)', [prakash]],
           ['delete from person_contact', []],
@@ -199,13 +219,15 @@ describe('widening your own view by writing', () => {
     // A row is known by its table and what it is about, so a change the writer makes to a row is not a new row.
     const keyOf = (table: string, row: Row) => {
       if (table === 'person_visibility') return `${table} ${row.person_id} ${row.field_group}`;
-      if (table === 'union_details') return `${table} ${row.union_id}`;
+      if (table === 'union_details' || table === 'ended_unions') return `${table} ${row.union_id}`;
+      if (table === 'sibling_order') return `${table} ${row.parent_id} ${row.child_id}`;
+      if (table === 'people') return `${table} ${row.id}`;
       if (table.startsWith('person_')) return `${table} ${row.person_id}`;
       return `${table} ${JSON.stringify(row)}`;
     };
     const visible = async (q: Query) => {
       const out = new Map<string, Row>();
-      for (const table of tables) for (const row of await q(`select * from public.${table}`)) out.set(keyOf(table, row), row);
+      for (const table of tables) for (const row of await q(readSql(table))) out.set(keyOf(table, row), row);
       return out;
     };
     let went = 0;
@@ -252,7 +274,9 @@ describe('widening your own view by writing', () => {
               const added = Object.values(row).some((v) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(v) && !known.has(v));
               const ownLevel = key.startsWith('person_visibility ') && row.person_id === me;
               const ownStep = key.startsWith('parent_links ') && row.kind === 'step' && row.parent_id === me;
-              expect(added || ownLevel || ownStep, `${attacker} ran ${sql} and can now read ${key}`).toBe(true);
+              // That a couple ended is no news to someone who could already read all about that couple.
+              const ownEnding = key.startsWith('ended_unions ') && before.has(`union_details ${row.union_id}`);
+              expect(added || ownLevel || ownStep || ownEnding, `${attacker} ran ${sql} and can now read ${key}`).toBe(true);
             }
           });
         }
@@ -338,7 +362,8 @@ describe('adding relatives', () => {
       const child = await add(q, { base_id: me, kind: 'child', given: ' Meera ', surname: 'Sharma', gender: 'f', birth_year: 2026, birth_month: 3, birth_day: 9 });
       expect(await q('select parent_id, kind from parent_links where child_id = $1', [child])).toEqual([{ parent_id: me, kind: 'birth' }]);
       expect((await q('select family_id from family_members where person_id = $1', [child])).map((r) => db.nameOf(String(r.family_id))).sort()).toEqual(['mishra', 'sharma']);
-      expect(await q('select given, surname, gender, deceased from person_identity where person_id = $1', [child])).toEqual([{ given: 'Meera', surname: 'Sharma', gender: 'f', deceased: false }]);
+      expect(await q('select given, surname, deceased from person_identity where person_id = $1', [child])).toEqual([{ given: 'Meera', surname: 'Sharma', deceased: false }]);
+      expect(await q('select gender from people where id = $1', [child])).toEqual([{ gender: 'f' }]);
       expect(await q('select birth_year from person_personal where person_id = $1', [child])).toEqual([{ birth_year: 2026 }]);
       expect(await q('select birth_month, birth_day from person_birthday where person_id = $1', [child])).toEqual([{ birth_month: 3, birth_day: 9 }]);
       expect((await q('update person_about set city = $2 where person_id = $1 returning 1', [child, 'Jaipur'])).length).toBe(1);
@@ -626,9 +651,16 @@ describe('changing a marriage or partnership', () => {
           { kind: 'married', married_on: '1997-05', ended_by: 'divorce', ended_on: '2026' },
         ]);
         expect(await reads(q, 'contact', 'k_gita')).toBe(false);
-        // Their son no longer sees a couple here unless he may read its details: he is close to both, so he does.
-        expect((await db.as(db.user('k_bal'), (q2) => q2('select 1 from unions where id = $1', [db.union('k_raj', 'k_gita')]))).length).toBe(1);
-        expect((await db.as(db.user('k_anu'), (q2) => q2('select 1 from unions where id = $1', [db.union('k_raj', 'k_gita')]))).length).toBe(0);
+        // Their son is close to both, so he still reads all of it. His half-sister shares the family space
+        // with both: she sees the couple and that it ended, and reads none of its details.
+        expect((await db.as(db.user('k_bal'), (q2) => q2('select ended_by from union_details where union_id = $1', [db.union('k_raj', 'k_gita')])))).toEqual([{ ended_by: 'divorce' }]);
+        await db.as(db.user('k_anu'), async (q2) => {
+          expect((await q2('select 1 from unions where id = $1', [db.union('k_raj', 'k_gita')])).length).toBe(1);
+          expect(await q2('select by_death from ended_unions() where union_id = $1', [db.union('k_raj', 'k_gita')])).toEqual([{ by_death: false }]);
+          expect(await q2('select 1 from union_details where union_id = $1', [db.union('k_raj', 'k_gita')])).toEqual([]);
+        });
+        // The linked family no longer sees a couple here at all.
+        expect((await db.as(db.user('v_om'), (q2) => q2('select 1 from unions where id = $1', [db.union('k_raj', 'k_gita')]))).length).toBe(0);
         // It cannot be undone from the browser, which would make the two close again.
         expect((await refusedSetUnion(q, 'k_raj', 'k_gita', { new_kind: 'married' })).code).toBe(BAD_REQUEST);
         expect((await refusedSetUnion(q, 'k_raj', 'k_gita', { new_kind: 'married', new_ended_by: 'death' })).code).toBe(BAD_REQUEST);
@@ -672,7 +704,8 @@ describe('starting a family', () => {
       expect(await q('select name, color from families')).toEqual([{ name: 'Iyer', color: 'marigold' }]);
       expect(await q('select person_id from family_admins')).toEqual([{ person_id: me }]);
       expect(await q('select person_id, user_id from person_claims')).toEqual([{ person_id: me, user_id: NO_CLAIM_USER }]);
-      expect(await q('select given, surname, gender from person_identity')).toEqual([{ given: 'Lakshmi', surname: 'Iyer', gender: 'f' }]);
+      expect(await q('select given, surname from person_identity')).toEqual([{ given: 'Lakshmi', surname: 'Iyer' }]);
+      expect(await q('select id, gender from people')).toEqual([{ id: me, gender: 'f' }]);
       // Once only.
       expect((await refusedCall(q, 'start_family', { family_name: 'Again', given: 'Lakshmi' })).code).toBe(DENIED);
     });

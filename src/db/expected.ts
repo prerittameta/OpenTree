@@ -146,6 +146,8 @@ export function expectedFor(data: TestTree, viewerId: string | null): Readable {
     claim_attempts: 'denied',
     requests: 'denied',
     removed_people: 'denied',
+    // Nor the record of what changed: my_activity answers for it.
+    tree_events: 'denied',
     person_visibility: data.people
       .filter((p) => can(p, 'identity'))
       .flatMap((p) =>

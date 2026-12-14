@@ -2,7 +2,7 @@
 
 Phase 1 moves the family tree from one browser to a server. This page explains, in plain words, what the server stores and how it makes sure a relative reads only what they are allowed to.
 
-The server is [Supabase](https://supabase.com), which is a Postgres database with sign-in in front of it. Everything described here is in the files under `supabase/migrations/`: the first holds the tables and rules, the second two decisions made afterwards, the third makes the order of siblings a stored fact, and the fourth closes what a review of the third found. Three more add invitations, claiming a profile, asking before linking, family admins handing the role on, and removing a person softly (see "Invitations, claims and requests" below), a seventh makes a claim that nobody has finished answering end after 28 days, and two more let a new partner also be a parent and add the time and place of birth (see "A partner who is also a parent" and "Time and place of birth" below). The app reads and changes the tree through all of it; see "The screens for invitations, requests, admins and removing" at the end of the page for what the app shows.
+The server is [Supabase](https://supabase.com), which is a Postgres database with sign-in in front of it. Everything described here is in the files under `supabase/migrations/`: the first holds the tables and rules, the second two decisions made afterwards, the third makes the order of siblings a stored fact, and the fourth closes what a review of the third found. Three more add invitations, claiming a profile, asking before linking, family admins handing the role on, and removing a person softly (see "Invitations, claims and requests" below), a seventh makes a claim that nobody has finished answering end after 28 days, and two more let a new partner also be a parent and add the time and place of birth (see "A partner who is also a parent" and "Time and place of birth" below), and an eleventh remembers that something changed, for "Last change" and the changes thread on the home screen (see "The changes thread" below). The app reads and changes the tree through all of it; see "The screens for invitations, requests, admins and removing" at the end of the page for what the app shows.
 
 ## The idea in one paragraph
 
@@ -43,6 +43,7 @@ How near you stand to another person decides what you see of them, exactly as in
 | `claim_attempts` | An account that used an invitation and waits for the relatives who have to agree. No browser reads it |
 | `requests` | A question put to one person with an account, which they accept or decline. No browser reads it; `my_requests` and `my_sent_requests` answer for it |
 | `removed_people` | People who have been removed and are hidden from everyone. No browser reads it |
+| `tree_events` | That something changed, with who, where and when, and never what. No browser reads it; `my_activity` answers for it |
 
 **A person's details**, one table per group, so that each group can be shared separately:
 
@@ -148,6 +149,7 @@ Everything else that changes the tree goes through functions, each of which chec
 | `ask_to_add_relative(...)`, `ask_to_change_union(...)`, `answer_request(request_id, accept)`, `withdraw_request(request_id)`, `my_requests()`, `my_sent_requests()` | Asking before linking | See above |
 | `make_admin(family_id, person_id)`, `step_down(family_id)` | Handing on the admin role, and stepping down | An admin of that family |
 | `remove_person(person_id)`, `restore_person(person_id)`, `my_removed()` | Removing a person from sight and bringing them back | See "Removing a person" |
+| `my_activity(page_size, before)` | The changes the caller may know of, newest first | Any account with a profile; see "The changes thread" |
 
 A relative added through `add_relative` has no place among their siblings until someone sets one. Until then the app can say "brother" but not "elder brother".
 
@@ -215,6 +217,42 @@ The caller must be able to see the person. The refusal is the same whether the p
 
 `restore_person` brings them back, and the same people may: the person themselves, or whoever added them or looks after one of their families. A removed person is out of everyone's sight, so it cannot ask whether the caller can see them; it asks whether the caller added them or looks after one of their families. A person who was never removed is refused like one who does not exist. `my_removed` lists those the caller may bring back, with their names, which the caller already knows.
 
+## The changes thread
+
+The home screen shows "Last change, by X" and a thread of what changed. `tree_events` remembers *that* something changed and nothing more:
+
+| Column | Holds |
+| --- | --- |
+| `family_id` | A family the change belongs to. One row for each family the person was in at the time. For a couple, the families of either partner; for an admin, the family looked after |
+| `kind` | Person added, details changed, couple changed, admin made, admin stepped down, person removed, person brought back |
+| `subject_id` | The person it happened to. For a couple, the first of its two partners |
+| `actor_id` | The signed-in profile that did it |
+| `field_group` | Only for details: which group, such as contact or age and blood group |
+| `union_id` | Only for a couple |
+| `at` | When, to the millisecond |
+
+There is no value in it, no name and no text of any kind: the tests check that every column is an id, a time, or one of two fixed lists. It adds one column beyond the ones the plan named, `union_id`, which a couple needs to be told apart from its partners' other couples.
+
+**Writing.** Triggers write a row, and only when a signed-in profile is acting. Nothing is written for the project owner's own scripts (the seed, the attach script, a change made straight in the database), or for an account that has not claimed a profile, guest or not: that includes the moment `start_family` makes the first person, so a new tree reads "No changes recorded yet" until its first edit. Nothing is filled in for the past, so a tree that existed before this migration reads the same until the next edit. What is logged:
+
+- A change to any group of details, when its values really changed. Writing the value a row already holds is not a change. Changing gender counts as a change to name and photo. The details given to a person while they are being added are not logged separately: adding them is.
+- A person put into a family, which is how a new relative arrives.
+- A couple recorded, or its details changed, including that it ended. Recording a partner is one change, not two.
+- A family admin made, or stepped down. The role given to the first member of a new tree, and the role dropped when someone claims a profile, are not choices an admin made, and are not logged.
+- A person removed, or brought back.
+
+Not logged: changing who can see a group (`set_visibility`), and the links between people that no kind above covers, such as recording a step-parent or setting the order of siblings.
+
+**Reading.** `my_activity(page_size, before)` is the only way in; the table itself is closed like the other six. A row is returned only if all of these hold at the moment of asking:
+
+1. the subject is in the caller's tree, so a removed person's events, the removal itself included, are out of sight until they are brought back, and a profile on hold is out of sight of the people it waits for;
+2. the family is one of the caller's own families (not one only linked to them);
+3. for a change to details, the caller may read that group of that person, as `visible_people` decides for the table itself, which includes the name; for a change to a couple, the caller may read the couple's details, as for `union_details`.
+
+So a change to a phone number is invisible to everyone who cannot read that person's contact group, and a change to age or blood group to everyone who cannot read that one. The rule is applied when the caller asks, not when the change was made: if a person later opens a group to more people, those people see the earlier changes to it, and if they close it, the changes disappear again. Neither widening nor narrowing is logged. "Last change" is the newest row a caller may read, worked out for each caller; it is not stored, and there is no column for it on a family.
+
+The actor is named only where the caller may read the actor's name: otherwise the change comes back without one. A change made at the same moment to several of the caller's families is one row, with those families. A page is at least `page_size` rows (1 to 100, 20 if not given), and holds every change made in the very same millisecond as its last, so that asking for the next page with `before` set to the last time shown never skips one.
+
 ## What is refused, whoever asks
 
 These would let someone see more than they should, so no rule allows them from a browser:
@@ -244,6 +282,7 @@ The project owner can still do all of these with the secret key, which never goe
 - **Admins** (`src/db/admins.test.ts`). Becoming an admin changes nothing anyone reads, and the new admin edits exactly the groups the app's rules allow; the last admin cannot step down.
 - **Removing people** (`src/db/removal.test.ts`). After a removal, every table and function is read as twelve people and compared with the app's rules for a tree without that person; restoring returns exactly what was there. Who may remove and restore, the same refusal for people out of sight, and the last-admin rule.
 - **A partner who is also a parent, removed parents, time and place of birth** (`src/db/partnerParents.test.ts`). The case of a grandfather's second wife, with the child ticked and unticked and what the grandchild reads; every way a list of children is refused, in one message; a child with an account asked and, on a refusal, taken back; a removed parent no longer blocking a new one, and restoring refused when it would make three; time and place hidden from exactly those who cannot read the birthday, at each level, also compared for every viewer in `reads.test.ts` and `levels.test.ts`.
+- **The changes thread** (`src/db/activity.test.ts`, `src/lib/activity.test.ts`). `my_activity` is run as every person in the test tree and compared with `src/lib/privacy.ts`, with every one of the six groups at every one of the four levels on thirteen people who each change their own profile, so a change is told to exactly those who may read that group. Then the cases the plan names: a change to a contact number, or to age or blood group, reaches nobody who cannot read that group, nor shows as anyone's "last change", and nothing handed back holds the value; a removed person's events vanish for everyone and return on restore; nothing is written for the owner's scripts, an account with no profile; changing who sees a group is not logged; a new relative is one event, and a new partner two; the actor is hidden from those who may not read their name; a profile on hold is hidden from the account it waits for; paging does not skip or repeat; and the table has no column that could hold a value or text. Several of the rules were loosened on purpose to check that these tests notice.
 - **Applying to a project that already holds data** (`src/db/migrate.test.ts`). Existing holds become requests.
 
 The tests also loosen a rule on purpose and check that the comparison notices.
@@ -270,7 +309,7 @@ The hosted project is "OpenTree" in Mumbai (`ap-south-1`), at `https://msvyqbyhx
 
 All four migrations were applied to it on 13 December 2026. Afterwards `node scripts/check-hosted.mjs` passed: all 18 tables are there, and every read, every write and all eight function calls from a browser that is not signed in were refused. What a signed-in relative can read has only been checked in the tests so far, since the app has no sign-in yet.
 
-The six migrations after those, `20261214000000_invitations_and_requests.sql`, `20261214010000_family_admins.sql`, `20261214020000_remove_people.sql`, `20261214030000_claims_run_out.sql`, `20261214040000_partner_is_a_parent.sql` and `20261214050000_birth_time_and_place.sql`, have not been applied yet. The checking script reads the migrations itself, so it will cover their new tables and functions.
+The seven migrations after those, `20261214000000_invitations_and_requests.sql`, `20261214010000_family_admins.sql`, `20261214020000_remove_people.sql`, `20261214030000_claims_run_out.sql`, `20261214040000_partner_is_a_parent.sql`, `20261214050000_birth_time_and_place.sql` and `20261214060000_changes_thread.sql`, have not been applied yet. The checking script reads the migrations itself, so it will cover their new tables and functions.
 
 An earlier project in Sydney (`ap-southeast-2`) received the first migration on 13 December 2026 and passed the same check: all 16 tables were there, and every read, write and function call from a browser that is not signed in was refused. It was about three times slower from Delhi and has been replaced; nothing in this repository points at it any more.
 
@@ -361,6 +400,17 @@ Where the project had no rule, the stricter choice was made. Each of these is a 
 31. **Removing.** A removed person who had a request waiting is not listed in `my_requests` until restored. Removing an admin who has no account is refused for the last admin of a family the caller belongs to, but not for a family the caller cannot see. Whoever removed someone is not recorded for anyone but the project owner, and anyone who may restore may restore, whoever removed. An admin of one family may remove or restore someone who also belongs to other families.
 32. **Changing a marriage by asking is for two accounts only.** Two people already in the tree cannot yet ask to be recorded as a couple (item 8). Making someone an admin needs no agreement from them. Nobody can take the role from another admin.
 
+**Added with the changes thread**
+
+42. **A relative outside the family does not hear of a change.** A change is shown only to members of the family it belongs to. A father who is in the Verma family but not the Sharma family, and whose daughter is a Sharma, sees the daughter's card but not the thread of her changes, though she is in his tree. The alternative is to show a change to anyone who has the subject in their tree; it would also tell linked families about changes that are only for a family. Which do you want?
+43. **A person in no family has no thread.** The row needs a family, so changes to someone who belongs to none, such as a husband who never joined his wife's family, are not recorded.
+44. **A widened group shows its past.** The rule is applied when someone asks. A person who opens "Contact and social" to their family lets the family see that it was changed on the days it was, though never what it held. Closing it again hides them again.
+45. **That a change happened is itself a fact.** Anyone who may read a group learns when it was last changed and by whom, if they may read the name. That is the point of the thread, but someone who reads a phone number can now also tell how fresh it is.
+46. **The one who answers is the actor.** A change that happens when someone accepts a request, such as a change to a marriage, is logged with the person who accepted it, not the one who asked.
+47. **The first page may be longer than asked.** Changes made in the same millisecond as the last one on a page are returned with it.
+48. **Not every change has a kind.** Recording a step-parent, setting the order of siblings and linking a parent are not logged.
+49. **Locks.** Each logged write now also takes a shared lock on the subject, actor and family rows, which can wait behind the locks `remove_person`, `restore_person`, `add_relative` and `set_visibility` already take. The worst case is a retryable deadlock, never a wrong answer.
+
 ## The screens for invitations, requests, admins and removing
 
 The app now reads and calls the functions above through `src/lib/family.ts`. Everything they decide the server decides; the app only chooses which buttons to show and how to word what comes back.
@@ -370,6 +420,7 @@ The app now reads and calls the functions above through `src/lib/family.ts`. Eve
 - **Requests** are in the menu: what is waiting for the viewer, each worded with how the profile stands to them, who asked where they can see that, and what Accept and Decline each do; and what the viewer sent, with Withdraw.
 - **Family admins** lists the members of a family the viewer looks after, with Make admin and Step down. The last admin is told why they cannot step down.
 - **Remove** asks first, names the person and says they can be brought back. The menu lists the people the viewer may bring back (`my_removed`). A person may remove themselves; the account is then left with a screen that offers "Bring me back".
+- **Last change and the thread** are on the home screen (`src/lib/activity.ts`, `GroveHome.tsx`). "अंतिम बदलाव / Last change, by X" is the first change `my_activity` returns, or "अभी कोई बदलाव दर्ज नहीं / No changes recorded yet". The thread below the trees holds the changes, requests and invitations together, with filters for details, people, couples, admins and requests, and for each tree when the viewer has more than one, and a button for earlier changes. A change says that something changed in words ("Mahesh Sharma’s contact and social changed"), never what. Names come from the tree the server sent, so a locked card stays "a private profile".
 - Every refusal is shown in words chosen for the action (`explainAction`). The server's own text is never shown, because it says the same "no" for every reason on purpose.
 
 What the browser is not told, and what that costs (decided: keep it, and add no function that reveals who has an account):

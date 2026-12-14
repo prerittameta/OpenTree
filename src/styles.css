@@ -2064,6 +2064,37 @@ a.button {
   font-weight: 700;
 }
 
+.grove-last {
+  max-width: 62ch;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--paper-edge);
+  border-left: 4px solid var(--family-marigold);
+  border-radius: 14px;
+}
+
+.grove-last-heading {
+  margin: 0 0 2px;
+  font-size: var(--step--1);
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  color: var(--family-marigold-text);
+}
+
+.grove-last-text {
+  margin: 0;
+}
+
+.grove-last .grove-when {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
 .grove-lede {
   margin: 0 0 14px;
   color: var(--text-soft);
@@ -2237,6 +2268,10 @@ a.button {
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 10px;
+}
+
+.grove-updates > .button {
+  margin-top: 4px;
 }
 
 .grove-filters .button[aria-pressed='true'],

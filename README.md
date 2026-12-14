@@ -64,6 +64,7 @@ Until the two settings above are made, the emailed link sends the person to the 
 - **Privacy.** Each group of details has its own audience: only me, close family, my family, or linked families. The server sends your browser only what you may see; the rest shows as a locked card or a note. "See the tree as" shows what another relative would see, out of the part of the tree that you can see.
 - **Editing.** Add a parent, partner, sibling or child, add a photo, change any detail. A person edits their own profile, parents edit a child's, and family admins edit their family's. The server checks every change, and the app says so when it refuses one.
 - **Light and dark.** The menu offers Light, Dark and Match the device. The app opens in Light and remembers the choice on the device.
+- **Last change.** The home screen says what changed last and by whom, and keeps a thread of changes with filters. Each person is told only of changes to what they may read, and a change never carries the new value. A tree that existed before shows "No changes recorded yet" until its first new edit. [What is recorded](docs/database.md#the-changes-thread)
 - **Invitations and requests.** A profile with no account is claimed with a code that works once and lasts 7 days. Close relatives who already have accounts are asked to agree, and a claim nobody finishes answering ends after 28 days. The menu lists requests to answer and requests sent, invitations, family admins and people removed, who can be brought back.
 - **Your own tree.** An account that is in no tree yet can start one. "Save a copy to this device" downloads the part of the tree you can see as a JSON file.
 
@@ -100,6 +101,7 @@ React, TypeScript and Vite. The only other things shipped to the browser are the
 | `src/lib/remote.ts` | Reading the tree from the server and saving changes through it |
 | `src/lib/store.ts` | The saved-copy format, and the prototype's own editing, which the app no longer uses |
 | `src/lib/theme.ts` | Which theme is on, and the colour each family gets |
+| `src/lib/activity.ts` | "Last change" and the changes thread: reading what the server may tell this person, and the words for it. [What is recorded](docs/database.md#the-changes-thread) |
 | `src/lib/reminders.ts` | Birthdays, wedding anniversaries and death anniversaries inside a window of days. [What is reminded](docs/reminders.md) |
 | `src/tokens.css` | Every colour, with its light and its dark value |
 | `src/styles.css` | Layout and type. It names colours from `tokens.css` and holds none of its own |

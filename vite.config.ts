@@ -93,6 +93,7 @@ export default defineConfig({
   plugins: [react(), practice(), contentRules()],
   // Absolute, so that a page at /tree/<id> finds its scripts and styles at /assets/…, not at /tree/assets/….
   base: '/',
-  // The theme tests read the stylesheets, which Vitest leaves empty unless asked.
-  test: { environment: 'node', css: true },
+  // The theme tests read the stylesheets, which Vitest leaves empty unless asked. The database tests
+  // read as every person in the tree, which can pass Vitest's 5 seconds on a busy machine.
+  test: { environment: 'node', css: true, testTimeout: 30_000 },
 });

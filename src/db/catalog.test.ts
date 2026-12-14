@@ -15,7 +15,7 @@ beforeAll(async () => {
 /** The functions a browser may call. Everything else is refused. */
 const CALLABLE = [
   'add_relative', 'add_step_parent', 'answer_request', 'ask_to_add_relative', 'ask_to_change_union', 'cancel_claim', 'create_invitation', 'ended_unions',
-  'make_admin', 'my_claim', 'my_invitations', 'my_removed', 'my_requests', 'my_sent_requests', 'preview_invitation', 'redeem_invitation', 'remove_person',
+  'make_admin', 'my_activity', 'my_claim', 'my_invitations', 'my_removed', 'my_requests', 'my_sent_requests', 'preview_invitation', 'redeem_invitation', 'remove_person',
   'restore_person', 'set_sibling_order', 'set_union', 'set_visibility', 'sibling_order', 'start_family', 'step_down', 'withdraw_request',
 ];
 
@@ -42,7 +42,7 @@ describe('the access rules as the database records them', () => {
       `select c.relname, c.relkind, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')`,
     );
-    expect(rows.length).toBe(22);
+    expect(rows.length).toBe(23);
     expect(rows.filter((r) => r.relkind !== 'r' || !r.relrowsecurity)).toEqual([]);
     expect(Object.values(GROUP_TABLE).every((t) => rows.some((r) => r.relname === t))).toBe(true);
   });
@@ -82,6 +82,8 @@ describe('the access rules as the database records them', () => {
         `select * from public.claim_attempts`,
         `select * from public.requests`,
         `select * from public.removed_people`,
+        `select * from public.tree_events`,
+        `select * from public.my_activity()`,
         `select public.remove_person(person_id => '${db.person('advik')}')`,
         `select public.restore_person(person_id => '${db.person('advik')}')`,
         `select * from public.my_removed()`,
@@ -172,7 +174,7 @@ describe('the access rules as the database records them', () => {
     });
   });
 
-  it('lets a signed-in account call only the twenty-five functions and the helpers the rules need', async () => {
+  it('lets a signed-in account call only the twenty-six functions and the helpers the rules need', async () => {
     const rows = await db.admin<{ schema: string; proname: string }>(
       `select n.nspname as schema, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'private') and has_function_privilege('authenticated', p.oid, 'execute') order by 1, 2`,

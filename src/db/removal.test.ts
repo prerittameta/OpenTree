@@ -211,7 +211,7 @@ describe('removing yourself', () => {
 
       // She sees nothing, and can do nothing a profile would let her.
       await db.act(db.user('aditi'), async (q) => {
-        for (const table of tables.filter((t) => !['person_claims', 'removed_people', 'claim_holds', 'claim_attempts', 'invitations', 'requests', 'sibling_places'].includes(t))) {
+        for (const table of tables.filter((t) => !['person_claims', 'removed_people', 'claim_holds', 'claim_attempts', 'invitations', 'requests', 'sibling_places', 'tree_events'].includes(t))) {
           const sql = ['ended_unions', 'sibling_order'].includes(table) ? `select * from public.${table}()` : `select * from public.${table}`;
           expect(await q(sql), table).toEqual([]);
         }

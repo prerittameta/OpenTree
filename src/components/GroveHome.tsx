@@ -19,6 +19,19 @@ import {
   type Request,
   type SentRequest,
 } from '../lib/family';
+import {
+  FILTERS,
+  LAST_CHANGE_LABEL,
+  MORE_CHANGES,
+  PAGE,
+  activityWords,
+  filterOf,
+  lastChange,
+  lastChangeLine,
+  loadActivity,
+  type Activity,
+  type ThreadFilter,
+} from '../lib/activity';
 import { buildGraph } from '../lib/graph';
 import { groveCards, treesHeading, type GroveShape } from '../lib/groves';
 import { THEME_LABEL, THEME_SETTINGS, type ThemeSetting } from '../lib/theme';
@@ -93,7 +106,12 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
   const narrow = useMedia('(max-width: 760px)');
   const [pane, setPane] = useState<'trees' | 'desk'>('trees');
   const [openId, setOpenId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'request'>('all');
+  const [filter, setFilter] = useState<ThreadFilter>('all');
+  const [familyFilter, setFamilyFilter] = useState<string | null>(null);
+  const [changes, setChanges] = useState<Activity[] | null>(null);
+  const [changesError, setChangesError] = useState('');
+  const [more, setMore] = useState(false);
+  const earlier = useAction('load');
   const [menu, setMenu] = useState(false);
   const [desk, setDesk] = useState<Desk | null>(null);
   const [deskError, setDeskError] = useState('');
@@ -121,35 +139,86 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
     void reloadDesk();
   }, [reloadDesk, data]);
 
+  const reloadChanges = useMemo(() => {
+    return async () => {
+      try {
+        const page = await loadActivity(store, PAGE);
+        setChanges(page);
+        setMore(page.length >= PAGE);
+        setChangesError('');
+      } catch (error) {
+        setChangesError(explainAction(error, 'load'));
+      }
+    };
+  }, [store]);
+
+  useEffect(() => {
+    void reloadChanges();
+  }, [reloadChanges, data]);
+
+  type Entry = { id: string; filter: ThreadFilter; at: number; label?: string; title: string; body: string; by?: string | null; families?: string[] };
   const events = useMemo(() => {
-    if (!desk) return [];
-    const rows: { id: string; kind: 'request' | 'invitation'; at: number; title: string; body: string }[] = [];
-    for (const request of desk.requests) {
-      const words = requestWords(request, who);
-      rows.push({ id: `in-${request.id}`, kind: 'request', at: request.createdAt, title: words.title, body: words.body });
-    }
-    for (const request of desk.sent) {
+    const rows: Entry[] = [];
+    for (const change of changes ?? []) {
+      const words = activityWords(change, data, who);
       rows.push({
-        id: `out-${request.id}`,
-        kind: 'request',
-        at: request.createdAt,
-        title: sentRequestWords(request, who),
-        body: request.state === 'open' ? 'Still waiting for an answer.' : 'This request is no longer waiting.',
+        id: `change-${change.kind}-${change.subjectId}-${change.withId ?? ''}-${change.group ?? ''}-${change.at}`,
+        filter: filterOf(change.kind),
+        at: change.at,
+        label: words.label,
+        title: words.text,
+        body: words.by ? `By ${words.by}.` : '',
+        by: words.by,
+        families: change.familyIds,
       });
     }
-    for (const invitation of desk.invitations) {
-      rows.push({
-        id: `inv-${invitation.id}`,
-        kind: 'invitation',
-        at: invitation.createdAt,
-        title: `Invitation ${invitation.state}`,
-        body: invitation.state === 'open' ? `Open until ${formatDay(invitation.expiresAt)}.` : `Made ${formatDay(invitation.createdAt)}.`,
-      });
+    if (desk) {
+      for (const request of desk.requests) {
+        const words = requestWords(request, who);
+        rows.push({ id: `in-${request.id}`, filter: 'requests', at: request.createdAt, title: words.title, body: words.body });
+      }
+      for (const request of desk.sent) {
+        rows.push({
+          id: `out-${request.id}`,
+          filter: 'requests',
+          at: request.createdAt,
+          title: sentRequestWords(request, who),
+          body: request.state === 'open' ? 'Still waiting for an answer.' : 'This request is no longer waiting.',
+        });
+      }
+      for (const invitation of desk.invitations) {
+        rows.push({
+          id: `inv-${invitation.id}`,
+          filter: 'all',
+          at: invitation.createdAt,
+          title: `Invitation ${invitation.state}`,
+          body: invitation.state === 'open' ? `Open until ${formatDay(invitation.expiresAt)}.` : `Made ${formatDay(invitation.createdAt)}.`,
+        });
+      }
     }
     return rows.sort((a, b) => b.at - a.at);
-  }, [desk, who]);
+  }, [changes, desk, data, who]);
 
-  const shownEvents = filter === 'all' ? events : events.filter((event) => event.kind === 'request');
+  const myFamilies = useMemo(() => {
+    const seen = new Set((changes ?? []).flatMap((change) => change.familyIds));
+    return data.families.filter((family) => seen.has(family.id));
+  }, [changes, data.families]);
+  const familyChoice = myFamilies.some((family) => family.id === familyFilter) ? familyFilter : null;
+  const shownEvents = events.filter((event) => {
+    if (filter !== 'all' && event.filter !== filter) return false;
+    if (familyChoice) return event.families?.includes(familyChoice) ?? false;
+    return true;
+  });
+  const last = lastChangeLine(changes ? lastChange(changes) : null, data, who);
+
+  const showEarlier = async () => {
+    const oldest = changes?.[changes.length - 1];
+    if (!oldest) return;
+    const page = await loadActivity(store, PAGE, oldest.at);
+    setChanges((have) => [...(have ?? []), ...page]);
+    setMore(page.length >= PAGE);
+  };
+
   const waitingClaim = desk?.claim?.state === 'waiting' ? claimWords(desk.claim) : null;
   const openInvites = desk?.invitations.filter((invitation) => invitation.state === 'open') ?? [];
   const toAnswer = desk?.requests.filter((request) => request.state === 'open') ?? [];
@@ -160,6 +229,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
   const after = async (work: () => Promise<void>) => {
     await work();
     await reloadDesk();
+    await reloadChanges();
     await onReload().catch(() => undefined);
   };
 
@@ -169,6 +239,11 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
         <p className="grove-eyebrow">Living groves</p>
         <h1>{treesHeading(cards.length)}</h1>
         <p className="grove-lede">Tap a grove for your role, the people you can see, and the door in. A linked tree keeps its own permissions.</p>
+        <div className="grove-last" role="status" aria-live="polite">
+          <p className="grove-last-heading">{changes || changesError ? last.heading : LAST_CHANGE_LABEL}</p>
+          <p className="grove-last-text">{changesError ? changesError : changes ? last.text : 'Reading from the server…'}</p>
+          {changes && changes[0] && <p className="grove-when">{formatDay(changes[0].at)}</p>}
+        </div>
       </section>
       <section className="grove-grid">
         {cards.map((card) => {
@@ -211,25 +286,51 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
         })}
       </section>
       <section className="grove-updates">
-        <p className="grove-eyebrow">Recent changes</p>
-        <div className="grove-filters">
-          <button type="button" className="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
-            All
-          </button>
-          <button type="button" className="button" aria-pressed={filter === 'request'} onClick={() => setFilter('request')}>
-            Requests
-          </button>
+        <p className="grove-eyebrow">हाल के बदलाव / Recent changes</p>
+        <div className="grove-filters" role="group" aria-label="Show">
+          {FILTERS.map((item) => (
+            <button key={item.id} type="button" className="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>
+              {item.label}
+            </button>
+          ))}
         </div>
+        {myFamilies.length > 1 && (
+          <div className="grove-filters" role="group" aria-label="Tree">
+            <button type="button" className="button" aria-pressed={familyChoice === null} onClick={() => setFamilyFilter(null)}>
+              सभी वृक्ष / All trees
+            </button>
+            {myFamilies.map((family) => (
+              <button key={family.id} type="button" className="button" aria-pressed={familyChoice === family.id} onClick={() => setFamilyFilter(family.id)}>
+                {family.name}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="grove-thread">
-          {shownEvents.length === 0 && <p className="hint">Nothing here yet. Requests and invitations will show with their dates.</p>}
+          {shownEvents.length === 0 && (
+            <p className="hint">{changes && changes.length === 0 && filter === 'all' ? 'अभी कोई बदलाव दर्ज नहीं / No changes recorded yet' : 'Nothing here yet. Changes, requests and invitations will show with their dates.'}</p>
+          )}
           {shownEvents.map((event) => (
             <article key={event.id} className="grove-event">
-              <p className="grove-when">{formatDay(event.at)}</p>
+              <p className="grove-when">
+                {event.label ? `${event.label} · ` : ''}
+                {formatDay(event.at)}
+              </p>
               <h3>{event.title}</h3>
-              <p>{event.body}</p>
+              {event.body && <p>{event.body}</p>}
             </article>
           ))}
         </div>
+        {more && (
+          <button type="button" className="button" disabled={earlier.busy} onClick={() => void earlier.run(showEarlier)}>
+            {MORE_CHANGES}
+          </button>
+        )}
+        {earlier.error && (
+          <p className="error" role="alert">
+            {earlier.error}
+          </p>
+        )}
       </section>
     </div>
   );

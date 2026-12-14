@@ -61,7 +61,7 @@ export const SUPABASE_SHIM = `
 export const READ_FUNCTIONS = ['ended_unions', 'sibling_order'];
 
 /** Tables no browser may touch at all: they are reached only through functions. */
-export const CLOSED_TABLES = ['claim_attempts', 'claim_holds', 'invitations', 'removed_people', 'requests', 'sibling_places'];
+export const CLOSED_TABLES = ['claim_attempts', 'claim_holds', 'invitations', 'removed_people', 'requests', 'sibling_places', 'tree_events'];
 
 export const GROUPS: FieldGroup[] = ['identity', 'about', 'heritage', 'birthday', 'personal', 'contact'];
 export const LEVELS: Visibility[] = ['me', 'close', 'family', 'linked'];

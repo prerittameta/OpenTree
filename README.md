@@ -1,8 +1,12 @@
 # Open Tree
 
-A family tree for Indian families. It remembers how everyone is related, names each relation the way the family does (मामा, बुआ, ताऊ, देवर), and lets every person decide who sees their details.
+Open Tree is a family tree for Indian families. It remembers how everyone is related, names each relation the way the family does (मामा, बुआ, ताऊ, देवर), and lets every person decide who sees their details.
 
-Phase 1 is under way. A relative signs in with a link sent to their email, and the tree they see and edit is kept on a server, which sends each person only what the privacy levels allow. Two pages explain it in plain words: [Signing in and the tree on the server](docs/sign-in.md) and [The database and who may read it](docs/database.md).
+It is for families who want one shared tree that relatives can sign in to, add to and correct, without handing their details to a company. It is open source, and you can run your own copy.
+
+**It is early.** It has been built and tried with a made-up family and a handful of testers, not yet with the public. The details of your relatives are only as safe as the access rules described in [The database and who may read it](docs/database.md): the server refuses everything and then opens exactly what each person allowed. Read that page before you put a real family in. To report a leak, see [SECURITY.md](SECURITY.md).
+
+A relative signs in with a link sent to their email, and the tree they see and edit is kept on a server, which sends each person only what the privacy levels allow. Two pages explain it in plain words: [Signing in and the tree on the server](docs/sign-in.md) and [The database and who may read it](docs/database.md).
 
 The made-up family of the prototype, the Sharmas and the Mishras, 58 people joined by one marriage, can be loaded into a project to try it.
 
@@ -25,6 +29,31 @@ npm run build    # type-check and build into dist/
 ```
 
 Neither needs a network or a secret.
+
+## Hosting
+
+The built app is plain files, so any static host will do. This is how to put it on Cloudflare Pages, connected to the GitHub repository.
+
+In Cloudflare, go to Workers & Pages, Create, Pages, Connect to Git, and choose the repository. Then set:
+
+| Setting | Value |
+| --- | --- |
+| Framework preset | Vite |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+| Root directory | leave empty |
+| Node version | 22. The file `.node-version` already says so; the environment variable `NODE_VERSION` set to `22` does the same |
+
+No environment variable is needed. The app has one page and no routes of its own, so no redirect file is needed either. `public/_headers` makes Cloudflare send the headers that a page cannot set for itself (no other site may show the app in a frame). The address of the hosted project and its publishable key are in `src/lib/supabase.ts`, and both are meant to be public. To point a copy at a different project, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Cloudflare before the build.
+
+The app does not need to know its own address: it asks the browser, and the sign-in link brings the person back to where they asked from. The project, however, must be told once which addresses it may send people back to. When Cloudflare shows the address, `https://<project>.pages.dev`, open the Supabase dashboard, Authentication, URL Configuration, and set:
+
+- **Site URL** to `https://<project>.pages.dev`
+- **Redirect URLs** to add `https://<project>.pages.dev/**`. Keep the `http://localhost:5173/**` entry if you also run it on your own machine.
+
+Supabase's built-in email service only sends a few emails an hour, and only to the project's own team. Before relatives outside the team can sign in, give the project its own email sending (Authentication, Emails, SMTP settings). See [For the project owner](docs/sign-in.md#for-the-project-owner).
+
+Until the two settings above are made, the emailed link sends the person to the wrong address. If you later add your own domain, add it to both settings too. Cloudflare's preview deployments have other addresses and sign-in will not come back to them unless you add `https://*.<project>.pages.dev/**` as well.
 
 ## What it does
 
@@ -86,9 +115,7 @@ Relation names live in `src/data/kinshipTerms.ts` as a table keyed by the chain 
 
 ## Limits for now
 
-- A relative cannot yet join a tree that someone else started. Until invitations exist, only the project owner can link an account to a profile.
 - The server knows more than the screens can show: several marriages in order, marriages that ended, partners who never married, step-parents. [The list is here](docs/sign-in.md#what-the-screens-cannot-show-yet).
-- Nobody can be removed from a tree yet.
 - Relation names cover the common Hindi terms. Usage differs between regions and communities.
 
 ## Licence

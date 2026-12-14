@@ -661,8 +661,6 @@ function RemoveSection({ person, isMe, store, onRemoved }: { person: Person; isM
   );
 }
 
-const KIND_LABEL: Record<RelativeKind, string> = { parent: 'parent', partner: 'partner', child: 'child', sibling: 'sibling' };
-
 interface AddProps {
   kind: RelativeKind;
   person: Person;
@@ -674,6 +672,8 @@ interface AddProps {
 }
 
 function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps) {
+  const { lang } = useLanguage();
+  const kindWord = t(lang, kind === 'parent' ? 'kindParent' : kind === 'partner' ? 'kindPartner' : kind === 'child' ? 'kindChild' : 'kindSibling');
   const partners = graph.partners.get(person.id) ?? [];
   const [given, setGiven] = useState('');
   const [surname, setSurname] = useState(kind === 'partner' ? '' : kind === 'parent' ? (person.maidenName ?? person.surname) : person.surname);
@@ -697,9 +697,9 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
       onSubmit={async (e) => {
         e.preventDefault();
         if (adding) return;
-        if (!given.trim()) return setError('Add a first name to continue.');
-        if (!gender) return setError('Choose a gender to continue. It decides the relation names.');
-        if (!birthOk) return setError('Write the date of birth as DD-MM-YYYY, or leave it empty.');
+        if (!given.trim()) return setError(t(lang, 'needFirst'));
+        if (!gender) return setError(t(lang, 'needGender'));
+        if (!birthOk) return setError(t(lang, 'badDate'));
         setAdding(true);
         setError('');
         // When it works, the panel moves on to the new relative and this form goes away.
@@ -721,45 +721,45 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
     >
       <div className="panel-body">
         <button type="button" className="text-button" onClick={onCancel}>
-          <Icon name="back" size={15} /> Back to {person.given || 'profile'}
+          <Icon name="back" size={15} /> {fill(lang, 'backTo', { name: person.given || t(lang, 'profileWord') })}
         </button>
         <h3 className="form-title">
-          Add a {KIND_LABEL[kind]} of {person.given || 'this person'}
+          {fill(lang, 'addKindOf', { kind: kindWord, name: person.given || t(lang, 'thisPerson') })}
         </h3>
         <label className="field">
-          <span>First name</span>
+          <span>{t(lang, 'firstName')}</span>
           <input type="text" value={given} autoFocus onChange={(e) => setGiven(e.target.value)} />
         </label>
         <label className="field">
-          <span>Surname</span>
+          <span>{t(lang, 'surname')}</span>
           <input type="text" value={surname} onChange={(e) => setSurname(e.target.value)} />
         </label>
         <label className="field">
-          <span>Gender</span>
+          <span>{t(lang, 'gender')}</span>
           <select value={gender} onChange={(e) => setGender(e.target.value as Gender | '')}>
             <option value="" disabled>
-              Choose
+              {t(lang, 'choose')}
             </option>
-            <option value="m">Male</option>
-            <option value="f">Female</option>
-            <option value="o">Other</option>
+            <option value="m">{t(lang, 'male')}</option>
+            <option value="f">{t(lang, 'female')}</option>
+            <option value="o">{t(lang, 'other')}</option>
           </select>
         </label>
         {kind === 'child' && partners.length > 0 && (
           <label className="field">
-            <span>Other parent</span>
+            <span>{t(lang, 'otherParent')}</span>
             <select value={other} onChange={(e) => setOther(e.target.value)}>
               {partners.map((id) => (
                 <option key={id} value={id}>
                   {nameOf(id)}
                 </option>
               ))}
-              <option value="">Not in the tree</option>
+              <option value="">{t(lang, 'notInTree')}</option>
             </select>
           </label>
         )}
         <DateField
-          label="Date of birth, if you know it"
+          label={t(lang, 'dobIfKnown')}
           value={birthDate}
           original=""
           onChange={(stored, valid) => {
@@ -770,12 +770,12 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
         {kind === 'partner' && (
           <label className="check">
             <input type="checkbox" checked={married} onChange={(e) => setMarried(e.target.checked)} />
-            <span>Married</span>
+            <span>{t(lang, 'married')}</span>
           </label>
         )}
         {lone.length > 0 && (
           <fieldset className="edit-group">
-            <legend>Also the {gender === 'f' ? 'mother' : gender === 'm' ? 'father' : 'parent'} of</legend>
+            <legend>{fill(lang, 'alsoThe', { role: t(lang, gender === 'f' ? 'roleMother' : gender === 'm' ? 'roleFather' : 'roleParent') })}</legend>
             {lone.map((id) => (
               <label key={id} className="check">
                 <input
@@ -786,22 +786,22 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
                 <span>{nameOf(id)}</span>
               </label>
             ))}
-            <p className="hint">Untick a child of an earlier marriage, or one born outside this one. A child who already has an account is asked first.</p>
+            <p className="hint">{t(lang, 'untickChild')}</p>
           </fieldset>
         )}
         <label className="check">
           <input type="checkbox" checked={deceased} onChange={(e) => setDeceased(e.target.checked)} />
-          <span>Has passed away</span>
+          <span>{t(lang, 'passedAway')}</span>
         </label>
-        <p className="hint">Add what you know now. Afterwards the profile can be changed by the person themselves, a child’s parents and the admins of their family.</p>
+        <p className="hint">{t(lang, 'addWhatYouKnow')}</p>
       </div>
       <footer className="panel-foot">
         {error && <p className="error" role="alert">{error}</p>}
         <button type="button" className="button" disabled={adding} onClick={onCancel}>
-          Cancel
+          {t(lang, 'cancel')}
         </button>
         <button type="submit" className="button is-primary" disabled={adding}>
-          {adding ? 'Adding…' : `Add ${KIND_LABEL[kind]}`}
+          {adding ? t(lang, 'adding') : fill(lang, 'addKind', { kind: kindWord })}
         </button>
       </footer>
     </form>

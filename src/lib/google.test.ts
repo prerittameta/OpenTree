@@ -50,6 +50,7 @@ describe('what is taken from Google', () => {
     for (const wrong of [
       'http://lh3.googleusercontent.com/a/x',
       'https://evil.example.com/a.png',
+      'https://script.googleusercontent.com/macros/x',
       'https://googleusercontent.com.evil.example/a.png',
       'https://user:pw@lh3.googleusercontent.com/a',
       'https://lh3.googleusercontent.com:8443/a',

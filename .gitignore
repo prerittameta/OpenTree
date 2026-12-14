@@ -6,3 +6,6 @@ supabase/.temp
 .env
 .env.*
 !.env.example
+
+# The Android project is generated in CI by "npx cap add android"
+/android

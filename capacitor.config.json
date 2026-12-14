@@ -1,0 +1,13 @@
+{
+  "appId": "app.opentree.family",
+  "appName": "Open Tree",
+  "webDir": "capacitor-www",
+  "server": {
+    "url": "https://opentree.cjprerit.workers.dev",
+    "cleartext": false,
+    "errorPath": "index.html"
+  },
+  "android": {
+    "backgroundColor": "#0e3b36"
+  }
+}

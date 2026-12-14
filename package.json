@@ -15,6 +15,7 @@
     "two-accounts": "node scripts/two-accounts.mjs"
   },
   "dependencies": {
+    "@capacitor/core": "^7.6.11",
     "@fontsource/mukta": "^5.3.1",
     "@fontsource/tiro-devanagari-hindi": "^5.3.1",
     "@supabase/supabase-js": "^2.120.0",
@@ -23,6 +24,8 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
     "@electric-sql/pglite": "^0.6.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

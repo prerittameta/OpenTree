@@ -216,7 +216,8 @@ export function createSignIn(backend: Backend, { returnTo, memory, now = Date.no
         // The page is leaving. Nothing more to show.
       } catch (error) {
         forgetGoogle();
-        if ((state as SignInState).step === 'leaving') set({ step: 'out', problem: googleProblemFor(error), where: 'google' });
+        const cancelled = error instanceof Refusal && error.code === 'cancelled';
+        if ((state as SignInState).step === 'leaving') set(cancelled ? { step: 'out' } : { step: 'out', problem: googleProblemFor(error), where: 'google' });
       }
     },
 

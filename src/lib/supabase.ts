@@ -7,6 +7,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Arrival } from './arrival';
 import { Refusal, type Account, type Backend, type Row, type Store } from './backend';
 import { googleDetailsOf } from './google';
+import { NATIVE_RETURN, createNativeSignIn, isNativeApp, type NativeSignIn } from './native';
 
 /** The project and its publishable key. The key is meant to be public: without a sign-in it opens nothing. */
 export const SUPABASE_URL: string = import.meta.env.VITE_SUPABASE_URL ?? 'https://msvyqbyhxywtepamntus.supabase.co';
@@ -113,6 +114,23 @@ export function sessionStorageWithoutGoogleTokens(storage: Pick<Storage, 'getIte
   };
 }
 
+/** Hands the app's addresses and the closing of the browser tab to `native`, and the address the app was opened with. */
+async function listenForReturn(native: NativeSignIn) {
+  try {
+    const [{ App }, { Browser }] = await Promise.all([import('@capacitor/app'), import('@capacitor/browser')]);
+    await App.addListener('appUrlOpen', ({ url }) => {
+      // Closing the tab is a courtesy: on some phones it is already gone.
+      Browser.close().catch(() => undefined);
+      void native.handle(url);
+    });
+    await Browser.addListener('browserFinished', () => native.closed());
+    const launch = await App.getLaunchUrl();
+    if (launch?.url) void native.handle(launch.url);
+  } catch {
+    // Without the listeners the app still works; only the return from Google is lost.
+  }
+}
+
 /**
  * `arrival` is what the address held when the page opened. By now the address
  * bar holds nothing of it but a one-time code, if there was one.
@@ -133,6 +151,12 @@ export function supabaseBackend(arrival: Arrival): Backend {
       flowType: 'pkce',
     },
   });
+  // In the Android app the return from Google arrives as an address to the app, not a page load.
+  const native = createNativeSignIn(async (code) => {
+    const { error } = await client.auth.exchangeCodeForSession(code);
+    if (error) throw error;
+  });
+  if (isNativeApp()) void listenForReturn(native);
   const accountOf = (user: { id: string; email?: string; identities?: { provider?: string; identity_data?: unknown }[] | null } | undefined | null): Account | null => {
     if (!user) return null;
     const google = googleDetailsOf(user);
@@ -190,12 +214,26 @@ export function supabaseBackend(arrival: Arrival): Backend {
       const { data, error } = await client.auth.signInWithOAuth({
         provider: 'google',
         // `prompt` lets a relative on a shared device pick the right Google account. The scopes stay the default: email and profile.
-        options: { redirectTo: returnTo, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
+        options: { redirectTo: isNativeApp() ? NATIVE_RETURN : returnTo, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
       });
       if (error) throw sendingRefusal(error);
       const target = new URL(data.url);
       if (target.origin !== new URL(SUPABASE_URL).origin || target.pathname !== '/auth/v1/authorize') {
         throw new Refusal('unexpected_failure', 'The sign-in address did not belong to the project.');
+      }
+      if (isNativeApp()) {
+        // Google refuses a web view, so the sign-in runs in the phone's own browser tab and
+        // the person comes back through the app's address; the session is then in place.
+        const back = native.expect();
+        back.catch(() => undefined);
+        try {
+          const { Browser } = await import('@capacitor/browser');
+          await Browser.open({ url: target.toString() });
+        } catch (error) {
+          throw new Refusal('unexpected_failure', String(error));
+        }
+        await back;
+        return;
       }
       window.location.assign(target.toString());
     },

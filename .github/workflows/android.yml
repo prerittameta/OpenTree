@@ -29,6 +29,11 @@ jobs:
             npx cap add android
           fi
 
+      - name: Let the app answer to the Google sign-in return address
+        run: |
+          node scripts/android-manifest.mjs
+          grep -q 'android:scheme="app.opentree.family"' android/app/src/main/AndroidManifest.xml
+
       - name: Make the launcher icons from resources/
         run: npx --yes @capacitor/assets@3.0.5 generate --android
 

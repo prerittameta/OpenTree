@@ -277,6 +277,13 @@ describe('signing in with Google', () => {
     }
   });
 
+  it('goes quietly back to the form when the person closes the Google tab of the Android app', async () => {
+    const { signIn, fake } = await started();
+    fake.failWith = new Refusal('cancelled', 'closed');
+    await signIn.google();
+    expect(signIn.get()).toEqual({ step: 'out' });
+  });
+
   it('explains a Google sign-in that was cancelled or did not finish, in Google’s terms rather than the email link’s', async () => {
     const kept = memory();
     const left = await started({}, kept);

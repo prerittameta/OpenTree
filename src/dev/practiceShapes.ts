@@ -7,6 +7,8 @@ import type { Db } from '../db/harness';
 import { asAccount } from './sqlStore';
 
 export async function applyPracticeShapes(db: Db): Promise<void> {
+  const ready = await db.admin(`select 1 from person_identity where given = 'Lata' and surname = 'Sharma'`);
+  if (ready.length) return;
   const rajesh = db.union('rajesh', 'pooja');
   const gaurav = db.union('gaurav', 'swati');
   await db.admin(

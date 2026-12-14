@@ -33,7 +33,9 @@ async function openPractice(): Promise<Db> {
   for (const name of String(import.meta.env.VITE_PRACTICE_UNCLAIM ?? '').split(',').map((n) => n.trim()).filter(Boolean)) {
     await db.admin('delete from person_claims where person_id = $1', [db.person(name)]);
   }
-  await applyPracticeShapes(db);
+  await applyPracticeShapes(db).catch((error) => {
+    console.error('Practice shapes were not all added.', error);
+  });
   return db;
 }
 

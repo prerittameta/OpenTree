@@ -8,7 +8,7 @@ The date is always the viewer's own calendar date. The function does not look at
 
 - **A birthday**, on the day and month, for someone who has not passed away. When the year of birth is known, the reminder says the age they turn. When the year is hidden, the reminder still comes, without an age. The day they were born counts, at age 0.
 - **A wedding anniversary**, for a marriage that has not ended. When the year of the wedding is known, the reminder says how many years it has been. The wedding day itself is not an anniversary. A person with two marriages is reminded of each one that is still current.
-- **A death anniversary.** When the viewer can see the tithi, the lunar day of the death, the reminder falls on that tithi and is labelled with it, for example "Chaitra, shukla paksha, dvitiya". A tithi moves to a different calendar day each year. This module does not work out which day: whoever calls it also passes the calendar dates on which that tithi falls in the window, and the reminder uses those. When the year of the death is known, the reminder says how many years it has been, counted from that calendar year. When the year is hidden, the reminder still comes, without a number. The day of the death itself is not an anniversary. When no tithi is known, the reminder stays on the day and month of the death (barsi), as before, starting the following year. A family is not reminded of both.
+- **A death anniversary.** The usual one is the calendar day of the death (barsi). A family, or one person, can instead keep the tithi, the lunar day of the death. That reminder is labelled with it, for example "Chaitra, shukla paksha, dvitiya", or "Adhik Jyeshtha, shukla paksha, pratipada" when the death fell in the extra month. A tithi moves to a different calendar day each year. When the year of the death is known, the reminder says how many years it has been, counted from that calendar year. When the year is hidden, the reminder still comes, without a number. The day of the death itself is not an anniversary. A family is not reminded of both. The calendar day stays the default: choosing the tithi is explicit, on the person or for the whole call.
 
 On one day, birthdays come first, then wedding anniversaries, then death anniversaries. People on the same day are ordered by name.
 
@@ -27,9 +27,33 @@ A window can cross from December into January. Each date is the calendar day tha
 
 ## Where the tithi dates come from
 
-A tithi is one lunar day: the Moon moving 12 degrees away from the Sun. Which calendar day that happens on changes every year, and it takes an ephemeris to say so. `src/lib/reminders.ts` does not carry that table. The job that sends the emails should work the days out and pass them in.
+A tithi is one lunar day: the Moon moving 12 degrees away from the Sun. The civil day takes the tithi current at sunrise. `src/lib/reminders.ts` still does not work that out. It uses whatever calendar days the caller passes in. `src/lib/tithi.ts` is that caller. `remindersUsingAnniversary` runs the same reminder rules, and fills in those days when the tithi has been chosen.
 
-For that job, use [astronomy-engine](https://github.com/cosinekitty/astronomy) (the `astronomy-engine` package). It is a well-known astronomy library, it runs offline in ordinary JavaScript with no extra install and no network, and its licence is MIT. The elongation of the Moon from the Sun is enough to name the tithi and the paksha. The job still has to decide which lunar month it is, because families differ on whether the month ends at the new moon or the full moon. That choice is not made here. The package is not a dependency of this project yet.
+The positions of the Sun and the Moon, and the time of sunrise, come from [astronomy-engine](https://github.com/cosinekitty/astronomy) (Don Cross, MIT). It runs offline. No network.
+
+The lunar month needs a sidereal zodiac. This uses the Lahiri ayanamsa of the Indian national calendar: 23°15' on 21 March 1956 at 0h UT, plus the IAU 1976 general precession in longitude. An amanta month runs from one new moon to the next and is named by the sankranti it contains, Mesha naming Chaitra through to Meena naming Phalguna. A month with no sankranti is adhik, the extra month, and it takes the name of the month that follows. A month with two sankrantis keeps the first name, and the second month is skipped that year.
+
+**Amanta is the default.** The month ends at the new moon. This is the calendar used across much of North India, including Rajasthan. Pass `monthSystem: 'purnimanta'` for the other one, where the month ends at the full moon. The bright fortnight keeps the same month name in both. The dark fortnight is named one month later in the purnimanta calendar, so the same sunrise can be "Shravana, krishna paksha, ashtami" in amanta and "Bhadrapada, krishna paksha, ashtami" in purnimanta. It is still one calendar day. The label changes. The day does not.
+
+Sunrise is worked out for New Delhi unless the caller passes another place. India has no daylight-saving time. The day shifts only when a tithi ends close to sunrise, so another city in India usually agrees.
+
+A death in an adhik month is remembered in the extra month in a year that has one of the same name, and in the ordinary month of that name otherwise. An ordinary death is never moved into the extra month. A tithi that begins after one sunrise and ends before the next has no day that year, so there is no reminder rather than a guessed one.
+
+The choice is not stored yet. Keeping it needs two columns, and that migration is not applied:
+
+```sql
+create type public.anniversary_basis as enum ('barsi', 'tithi');
+create type public.lunar_month_system as enum ('amanta', 'purnimanta');
+
+alter table public.families
+  add column anniversary_basis public.anniversary_basis not null default 'barsi',
+  add column lunar_month_system public.lunar_month_system not null default 'amanta';
+
+alter table public.person_identity
+  add column anniversary_basis public.anniversary_basis;
+```
+
+The family columns are the default for everyone in that family. The person column, when set, overrides the family for that death. Null means "follow the family". Existing rows stay on barsi and amanta.
 
 ## Open questions
 

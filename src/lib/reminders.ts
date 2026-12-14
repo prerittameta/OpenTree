@@ -23,11 +23,21 @@ export type Tithi = {
   month: string;
   paksha: Paksha;
   index: number;
+  /**
+   * The extra lunar month (adhik maas). Omitted on an ordinary month.
+   * In a year that has both, an adhik death is remembered in the extra month.
+   */
+  adhik?: boolean;
 };
 
 /** A death the viewer can see, on the common calendar, on the lunar calendar, or both. */
 export type DeathDate = DateParts & {
   tithi?: Tithi;
+  /**
+   * barsi keeps the calendar day of the death. tithi keeps the lunar day.
+   * Omit it and the caller decides. The calendar day is the default.
+   */
+  basis?: 'barsi' | 'tithi';
 };
 
 /** One person, with only the birthday and death the viewer is allowed to know. */
@@ -127,7 +137,8 @@ const TITHI_NAME = [
 /** The name a reminder shows for a tithi, such as "Chaitra, shukla paksha, dvitiya". */
 export function tithiLabel(tithi: Tithi): string {
   const day = tithi.index === 15 ? (tithi.paksha === 'shukla' ? 'purnima' : 'amavasya') : TITHI_NAME[tithi.index];
-  return `${tithi.month.trim()}, ${tithi.paksha} paksha, ${day}`;
+  const month = `${tithi.adhik ? 'Adhik ' : ''}${tithi.month.trim()}`;
+  return `${month}, ${tithi.paksha} paksha, ${day}`;
 }
 
 /** A birthday or a marriage older than this is left out. A death anniversary is not. */
@@ -224,7 +235,12 @@ function birthdayStillHeld(date: string, person: ReminderPerson): boolean {
 }
 
 function sameTithi(a: Tithi, b: Tithi): boolean {
-  return a.month.trim().toLowerCase() === b.month.trim().toLowerCase() && a.paksha === b.paksha && a.index === b.index;
+  return (
+    a.month.trim().toLowerCase() === b.month.trim().toLowerCase() &&
+    a.paksha === b.paksha &&
+    a.index === b.index &&
+    !!a.adhik === !!b.adhik
+  );
 }
 
 function knownTithi(tithi?: Tithi): Tithi | null {

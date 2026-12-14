@@ -7,6 +7,7 @@ import { computeLayout } from './lib/layout';
 import { canEdit, canSee } from './lib/privacy';
 import { loadRequests } from './lib/family';
 import { CANNOT_ADD, addRelative, explain, loadTree, savePerson } from './lib/remote';
+import { returnAddress } from './lib/redirect';
 import { createSignIn } from './lib/signin';
 import { DEVICE_DARK, loadThemeSetting, resolveTheme, saveThemeSetting, type ThemeSetting } from './lib/theme';
 import { forgetKeptTree, keptTree, type NewRelative, type RelativeKind } from './lib/store';
@@ -66,15 +67,21 @@ function tabMemory(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | unde
 export default function App({ backend }: { backend: Backend }) {
   const [theme, setTheme] = useTheme();
   const signIn = useMemo(
-    () => createSignIn(backend, { returnTo: window.location.origin + window.location.pathname, memory: tabMemory() }),
+    () => createSignIn(backend, { returnTo: returnAddress(), memory: tabMemory() }),
     [backend],
   );
   useEffect(() => signIn.start(), [signIn]);
+  // Back from Google by the browser's back button: the page comes from memory, still on its way there.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => e.persisted && signIn.cameBack();
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, [signIn]);
   const state = useSyncExternalStore(signIn.subscribe, signIn.get);
 
   if (state.step === 'starting') return <Waiting>Opening Open Tree…</Waiting>;
   if (state.step !== 'in') {
-    return <SignInScreen state={state} onSend={signIn.send} onStartOver={signIn.startOver} onPracticeLink={backend.openPracticeLink} />;
+    return <SignInScreen state={state} onSend={signIn.send} onGoogle={signIn.google} onStartOver={signIn.startOver} onPracticeLink={backend.openPracticeLink} />;
   }
   return <Home key={state.account.id} backend={backend} account={state.account} theme={theme} onTheme={setTheme} onSignOut={signIn.signOut} />;
 }

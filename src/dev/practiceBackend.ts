@@ -9,6 +9,23 @@ import type { PracticeReply, PracticeRequest } from './practiceServer';
 
 const KEY = 'open-tree:practice-account';
 
+/** A picture drawn here, so that practice mode needs no network. */
+function practicePicture(): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 240;
+  const draw = canvas.getContext('2d')!;
+  draw.fillStyle = 'teal';
+  draw.fillRect(0, 0, 240, 240);
+  draw.fillStyle = 'wheat';
+  draw.beginPath();
+  draw.arc(120, 92, 46, 0, Math.PI * 2);
+  draw.fill();
+  draw.beginPath();
+  draw.ellipse(120, 250, 90, 100, 0, 0, Math.PI * 2);
+  draw.fill();
+  return canvas.toDataURL('image/png');
+}
+
 export function practiceBackend(): Backend {
   const listeners = new Set<(account: Account | null) => void>();
 
@@ -52,6 +69,8 @@ export function practiceBackend(): Backend {
       };
     },
     sendLink: async () => undefined,
+    // Stands in for Google: signs in as a made-up relative who has a name and a picture there, in no tree yet.
+    signInWithGoogle: async () => become({ id: 'practice-google-kavya', email: 'kavya.rao@example.com', google: { given: 'Kavya', surname: 'Rao', photoUrl: practicePicture() } }),
     openPracticeLink: async (email) => become((await ask({ op: 'account', email })) as Account),
     signOut: async () => become(null),
 

@@ -1237,6 +1237,80 @@ button {
   margin: 6px 0 16px;
 }
 
+.gate-google {
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.google-mark {
+  box-sizing: content-box;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--google-chip);
+}
+
+.google-blue {
+  fill: var(--google-blue);
+}
+
+.google-green {
+  fill: var(--google-green);
+}
+
+.google-yellow {
+  fill: var(--google-yellow);
+}
+
+.google-red {
+  fill: var(--google-red);
+}
+
+.gate-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 14px;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.gate-or::before,
+.gate-or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--rule);
+}
+
+.google-photo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.google-photo img,
+.gate-offer img {
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.gate-offer {
+  margin: 0 0 14px;
+  padding: 10px 12px 2px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.gate-offer legend {
+  padding: 0 6px;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.gate-offer .check {
+  margin-bottom: 6px;
+}
+
 .gate-actions {
   display: flex;
   flex-wrap: wrap;

@@ -6,6 +6,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Arrival } from './arrival';
 import { Refusal, type Account, type Backend, type Row, type Store } from './backend';
+import { googleDetailsOf } from './google';
 
 /** The project and its publishable key. The key is meant to be public: without a sign-in it opens nothing. */
 export const SUPABASE_URL: string = import.meta.env.VITE_SUPABASE_URL ?? 'https://msvyqbyhxywtepamntus.supabase.co';
@@ -76,6 +77,33 @@ function sendingRefusal(error: ApiError): Refusal {
   return new Refusal(error.code ?? '', message);
 }
 
+/** The tokens Google hands the project for acting as the person at Google. Open Tree never acts there, so it keeps none. */
+const GOOGLE_TOKENS = ['provider_token', 'provider_refresh_token'];
+
+/**
+ * Where the session is kept: the browser's local storage, which lasts until the
+ * person signs out, minus the tokens that are Google's rather than Open Tree's.
+ * `storage` is the browser's own unless a test lends another.
+ */
+export function sessionStorageWithoutGoogleTokens(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {
+  return {
+    getItem: (key: string) => storage.getItem(key),
+    removeItem: (key: string) => storage.removeItem(key),
+    setItem(key: string, value: string) {
+      try {
+        const kept = JSON.parse(value) as unknown;
+        if (kept && typeof kept === 'object' && GOOGLE_TOKENS.some((name) => name in kept)) {
+          for (const name of GOOGLE_TOKENS) delete (kept as Record<string, unknown>)[name];
+          value = JSON.stringify(kept);
+        }
+      } catch {
+        // Not a session (the one-time key of a sign-in is plain text): kept as it is.
+      }
+      storage.setItem(key, value);
+    },
+  };
+}
+
 /**
  * `arrival` is what the address held when the page opened. By now the address
  * bar holds nothing of it but a one-time code, if there was one.
@@ -84,18 +112,23 @@ export function supabaseBackend(arrival: Arrival): Backend {
 
   const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: {
-      // The session is kept in this browser's storage so that a reload stays signed in,
-      // and is renewed in the background.
+      // The session is kept in this browser's storage so that closing and reopening the
+      // browser stays signed in, until the person signs out. It is renewed in the background.
       persistSession: true,
+      storage: sessionStorageWithoutGoogleTokens(window.localStorage),
       autoRefreshToken: true,
       detectSessionInUrl: true,
-      // The link in the email carries a one-time code, not the session, and the code
-      // only works in the browser that asked for the link. So a link cannot sign
+      // The link in the email, and the return from Google, carry a one-time code, not the
+      // session, and the code only works in the browser that asked. So neither can sign
       // anyone in to somebody else's account, and no session is ever in an address.
       flowType: 'pkce',
     },
   });
-  const accountOf = (user: { id: string; email?: string } | undefined | null): Account | null => (user ? { id: user.id, email: user.email ?? '' } : null);
+  const accountOf = (user: { id: string; email?: string; identities?: { provider?: string; identity_data?: unknown }[] | null } | undefined | null): Account | null => {
+    if (!user) return null;
+    const google = googleDetailsOf(user);
+    return { id: user.id, email: user.email ?? '', ...(google ? { google } : {}) };
+  };
 
   return {
     ...supabaseStore(client),
@@ -123,6 +156,33 @@ export function supabaseBackend(arrival: Arrival): Backend {
     async sendLink(email, returnTo) {
       const { error } = await client.auth.signInWithOtp({ email, options: { emailRedirectTo: returnTo, shouldCreateUser: true } });
       if (error) throw sendingRefusal(error);
+    },
+
+    async signInWithGoogle(returnTo) {
+      // The project says which sign-in methods it offers. Asking first means that a project
+      // without Google gets a sentence from this app, not a page of the project's own.
+      let reply: Response;
+      try {
+        reply = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } });
+      } catch (error) {
+        throw new Refusal('network', String(error));
+      }
+      if (reply.ok) {
+        const settings = (await reply.json().catch(() => null)) as { external?: { google?: boolean } } | null;
+        if (settings?.external?.google === false) throw new Refusal('google-off', 'Google sign-in is not turned on for this project.');
+      }
+      // Only the project's own sign-in address is ever navigated to, whatever the client library returns.
+      const { data, error } = await client.auth.signInWithOAuth({
+        provider: 'google',
+        // `prompt` lets a relative on a shared device pick the right Google account. The scopes stay the default: email and profile.
+        options: { redirectTo: returnTo, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
+      });
+      if (error) throw sendingRefusal(error);
+      const target = new URL(data.url);
+      if (target.origin !== new URL(SUPABASE_URL).origin || target.pathname !== '/auth/v1/authorize') {
+        throw new Refusal('unexpected_failure', 'The sign-in address did not belong to the project.');
+      }
+      window.location.assign(target.toString());
     },
 
     async signOut() {

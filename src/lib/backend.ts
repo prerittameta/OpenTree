@@ -7,9 +7,23 @@
  * dev server use the same rules in a database of their own.
  */
 
+/**
+ * What Google says about someone who signed in with it, and the only things the app
+ * takes from it: a name and the address of a picture. They are offered when the person
+ * starts a tree or joins one, and are theirs to change.
+ */
+export interface GoogleDetails {
+  given: string;
+  surname: string;
+  /** An https address on Google's picture servers, or nothing. */
+  photoUrl?: string;
+}
+
 export interface Account {
   id: string;
   email: string;
+  /** Only for an account that signed in with Google. */
+  google?: GoogleDetails;
 }
 
 export type Row = Record<string, unknown>;
@@ -19,7 +33,8 @@ export class Refusal extends Error {
   /**
    * The database's own code where it gave one: 42501 for "not allowed", 22023 for
    * something typed wrongly. 'network' when the server could not be reached, 'rate'
-   * when too much was asked too quickly, 'link' for a sign-in link that no longer works.
+   * when too much was asked too quickly, 'link' for a sign-in link that no longer works,
+   * 'google-off' when the project does not offer Google sign-in.
    */
   readonly code: string;
 
@@ -53,6 +68,11 @@ export interface Backend extends Store {
   watch(onChange: (account: Account | null) => void): () => void;
   /** Emails a sign-in link that comes back to `returnTo`. */
   sendLink(email: string, returnTo: string): Promise<void>;
+  /**
+   * Leaves for Google, which sends the person back to `returnTo` with a one-time code.
+   * Resolves once the page is on its way; the account arrives through `account()` or `watch()` after.
+   */
+  signInWithGoogle(returnTo: string): Promise<void>;
   signOut(): Promise<void>;
   /** Only in the practice mode of the dev server, where no email is sent: stands in for opening the link. */
   openPracticeLink?(email: string): Promise<void>;

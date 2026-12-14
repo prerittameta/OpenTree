@@ -9,6 +9,7 @@ function fakeBackend(start: { account?: Account | null; deadLink?: boolean } = {
   const watchers = new Set<(account: Account | null) => void>();
   const fake = {
     sent: [] as { email: string; returnTo: string }[],
+    left: [] as string[],
     signedOut: 0,
     /** What the next request for a link, or to sign out, fails with. */
     failWith: null as Refusal | null,
@@ -31,6 +32,10 @@ function fakeBackend(start: { account?: Account | null; deadLink?: boolean } = {
     sendLink: async (email, returnTo) => {
       if (fake.failWith) throw fake.failWith;
       fake.sent.push({ email, returnTo });
+    },
+    signInWithGoogle: async (returnTo) => {
+      if (fake.failWith) throw fake.failWith;
+      fake.left.push(returnTo);
     },
     signOut: async () => {
       if (fake.failWith) throw fake.failWith;
@@ -213,5 +218,94 @@ describe('signing in with a link', () => {
     expect(fake.watching()).toBe(0);
     fake.announce(arjun);
     expect(signIn.get()).toEqual({ step: 'out' });
+  });
+});
+
+describe('signing in with Google', () => {
+  it('leaves for Google from the one screen, asking to come back to the address from redirect.ts', async () => {
+    const { signIn, fake, seen } = await started();
+    await signIn.google();
+    expect(fake.left).toEqual(['http://localhost:5184/']);
+    // The page is on its way: the screen stays as it is, with the buttons switched off.
+    expect(signIn.get()).toEqual({ step: 'leaving' });
+    expect(seen).toEqual(['out', 'leaving']);
+    // Nothing more is started from that screen meanwhile.
+    await signIn.google();
+    await signIn.send('arjun@example.com');
+    expect(fake.left).toHaveLength(1);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it('opens straight into the tree on return, the first time and the second', async () => {
+    const kept = memory();
+    const first = await started({}, kept);
+    await first.signIn.google();
+    first.stop();
+    const returned = await started({ account: { ...arjun, google: { given: 'Arjun', surname: 'Sharma' } } }, kept);
+    expect(returned.signIn.get()).toMatchObject({ step: 'in', account: { id: arjun.id } });
+    // The note of having left is used up.
+    expect(kept.held.size).toBe(0);
+    const again = await started({ account: arjun }, kept);
+    expect(again.signIn.get()).toEqual({ step: 'in', account: arjun });
+  });
+
+  it('says plainly when Google sign-in is not switched on, and when the server cannot be reached', async () => {
+    const cases: [Refusal, string][] = [
+      [new Refusal('google-off', 'off'), SIGN_IN_WORDS.googleOff],
+      [new Refusal('network', 'Failed to fetch'), SIGN_IN_WORDS.network],
+      [new Refusal('unexpected_failure', 'boom'), SIGN_IN_WORDS.googleOther],
+    ];
+    for (const [refusal, words] of cases) {
+      const { signIn, fake, kept } = await started();
+      fake.failWith = refusal;
+      await signIn.google();
+      expect(signIn.get()).toEqual({ step: 'out', problem: words, where: 'google' });
+      expect(kept.held.size).toBe(0);
+    }
+  });
+
+  it('explains a Google sign-in that was cancelled or did not finish, in Google’s terms rather than the email link’s', async () => {
+    const kept = memory();
+    const left = await started({}, kept);
+    await left.signIn.google();
+    left.stop();
+
+    const { backend } = fakeBackend();
+    for (const code of ['link', 'elsewhere', 'unusable']) {
+      kept.setItem('open-tree:google-left', '1000000');
+      backend.account = () => Promise.reject(new Refusal(code, 'x'));
+      const back = createSignIn(backend, { returnTo: 'http://localhost:5184/', memory: kept, now: () => 1_000_000 });
+      back.start();
+      await settle();
+      expect(back.get()).toEqual({ step: 'out', problem: SIGN_IN_WORDS.googleUnfinished, where: 'google' });
+    }
+
+    // The same failure with no trip to Google behind it is the email link's.
+    const plain = createSignIn(backend, { returnTo: 'http://localhost:5184/', memory: memory(), now: () => 1_000_000 });
+    backend.account = () => Promise.reject(new Refusal('link', 'x'));
+    plain.start();
+    await settle();
+    expect(plain.get()).toEqual({ step: 'out', problem: SIGN_IN_WORDS.deadLink });
+  });
+
+  it('forgets a trip to Google that nobody came back from', async () => {
+    const kept = memory();
+    kept.setItem('open-tree:google-left', String(1_000_000 - 31 * 60_000));
+    const { backend } = fakeBackend();
+    backend.account = () => Promise.reject(new Refusal('link', 'x'));
+    const signIn = createSignIn(backend, { returnTo: 'http://localhost:5184/', memory: kept, now: () => 1_000_000 });
+    signIn.start();
+    await settle();
+    expect(signIn.get()).toEqual({ step: 'out', problem: SIGN_IN_WORDS.deadLink });
+  });
+
+  it('comes back to the screen when the browser’s back button returns to a page that was leaving', async () => {
+    const { signIn, kept } = await started();
+    await signIn.google();
+    signIn.cameBack();
+    expect(signIn.get()).toEqual({ step: 'out' });
+    expect(kept.held.size).toBe(0);
+    await signIn.google();
+    expect(signIn.get()).toEqual({ step: 'leaving' });
   });
 });

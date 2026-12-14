@@ -356,11 +356,44 @@ export interface NewFamily {
 }
 
 /** Starts a new tree with the signed-in account as its first member and admin. */
-export async function startFamily(store: Store, draft: NewFamily): Promise<void> {
-  await store.call('start_family', {
-    family_name: draft.familyName.trim(),
-    given: draft.given.trim(),
-    surname: draft.surname.trim(),
-    gender: draft.gender,
-  });
+export async function startFamily(store: Store, draft: NewFamily): Promise<string> {
+  return String(
+    await store.call('start_family', {
+      family_name: draft.familyName.trim(),
+      given: draft.given.trim(),
+      surname: draft.surname.trim(),
+      gender: draft.gender,
+    }),
+  );
+}
+
+/** What a person chose to take from Google for their own profile. */
+export interface FromGoogle {
+  given?: string;
+  surname?: string;
+  /** A picture stored whole, as the edit form makes it. */
+  photo?: string;
+}
+
+/**
+ * Puts the chosen name and picture on a person's profile. The server decides whether the
+ * account may: a person may change their own. False when it did not go through.
+ */
+export async function applyGoogleDetails(store: Store, personId: string, chosen: FromGoogle): Promise<boolean> {
+  const values: Row = {};
+  if (chosen.given?.trim()) values.given = chosen.given.trim();
+  if (chosen.given?.trim() && chosen.surname !== undefined) values.surname = chosen.surname.trim();
+  if (chosen.photo && isPhoto(chosen.photo)) values.photo = chosen.photo;
+  if (!Object.keys(values).length) return true;
+  try {
+    return await store.change('person_identity', 'person_id', personId, values);
+  } catch {
+    return false;
+  }
+}
+
+/** The profile this account is, once it has one. */
+export async function myPersonId(store: Store): Promise<string | null> {
+  const [claim] = await store.rows('person_claims', ['person_id']);
+  return claim ? String(claim.person_id) : null;
 }

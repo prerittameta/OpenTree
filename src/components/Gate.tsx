@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Gender } from '../types';
-import type { Account, Store } from '../lib/backend';
+import type { Account, GoogleDetails, Store } from '../lib/backend';
 import {
   CLAIM_DAYS,
   INVITATION_DAYS,
@@ -15,10 +15,11 @@ import {
   type Claim,
   type Preview,
 } from '../lib/family';
-import { explain, startFamily } from '../lib/remote';
+import { explain, myPersonId, startFamily, applyGoogleDetails } from '../lib/remote';
 import { RESEND_AFTER, type SignInState } from '../lib/signin';
-import { BrandMark } from './Icon';
+import { BrandMark, GoogleMark } from './Icon';
 import { useAction } from './useAction';
+import { useGooglePhoto } from './useGooglePhoto';
 
 /** The page shown before the tree: one sheet of the family ledger on the plain canvas. */
 function Gate({ children }: { children: ReactNode }) {
@@ -62,26 +63,42 @@ function useSecondsUntil(until: number) {
 interface SignInProps {
   state: Exclude<SignInState, { step: 'starting' } | { step: 'in' }>;
   onSend(email: string): void;
+  onGoogle(): void;
   onStartOver(): void;
   /** Only in the practice mode of the dev server, where no email is sent. */
   onPracticeLink?(email: string): Promise<void>;
 }
 
-export function SignInScreen({ state, onSend, onStartOver, onPracticeLink }: SignInProps) {
+export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeLink }: SignInProps) {
   const [email, setEmail] = useState('');
 
-  if (state.step === 'sent') return <CheckEmail state={state} onSend={onSend} onStartOver={onStartOver} onPracticeLink={onPracticeLink} />;
+  if (state.step === 'sent') return <CheckEmail state={state} onSend={onSend} onGoogle={onGoogle} onStartOver={onStartOver} onPracticeLink={onPracticeLink} />;
 
   const sending = state.step === 'sending';
+  const leaving = state.step === 'leaving';
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!sending) onSend(email);
+    if (!sending && !leaving) onSend(email);
   };
+  const problem = state.step === 'out' ? state.problem : undefined;
+  const googleProblem = state.step === 'out' && state.where === 'google';
 
   return (
     <Gate>
       <h1>Sign in to your family tree</h1>
-      <p>Enter your email and we will send you a link. Open the link in this browser to sign in. There is no password to remember.</p>
+      <p>Use your Google account, or get a link by email. There is no password to remember.</p>
+      <button type="button" className="button is-primary gate-main gate-google" disabled={sending || leaving} onClick={onGoogle}>
+        <GoogleMark size={20} />
+        {leaving ? 'Opening Google…' : 'Continue with Google'}
+      </button>
+      {problem && googleProblem && (
+        <p className="error" role="alert">
+          {problem}
+        </p>
+      )}
+      <p className="gate-or" aria-hidden="true">
+        <span>or</span>
+      </p>
       <form onSubmit={submit} noValidate>
         <label className="field">
           <span>Email</span>
@@ -94,20 +111,21 @@ export function SignInScreen({ state, onSend, onStartOver, onPracticeLink }: Sig
             autoCapitalize="none"
             spellCheck={false}
             placeholder="name@example.com"
-            readOnly={sending}
-            autoFocus
+            readOnly={sending || leaving}
             onChange={(e) => setEmail(e.target.value)}
           />
         </label>
-        {state.step === 'out' && state.problem && (
+        <p className="hint">We will send you a link. Open the link in this browser to sign in.</p>
+        {problem && !googleProblem && (
           <p className="error" role="alert">
-            {state.problem}
+            {problem}
           </p>
         )}
-        <button type="submit" className="button is-primary gate-main" disabled={sending}>
+        <button type="submit" className="button gate-main" disabled={sending || leaving}>
           {sending ? 'Sending…' : 'Send me a link'}
         </button>
       </form>
+      <p className="hint">Invited by a relative? Sign in first, then enter your code.</p>
       <p className="hint">Only people who are already in a family tree here, or who start one, see anything after signing in.</p>
     </Gate>
   );
@@ -162,8 +180,11 @@ interface StartProps {
 
 /** Signed in, but the account is nobody in any tree yet. The server shows such an account nothing. */
 export function StartScreen({ store, account, onStarted, onRetry, onSignOut }: StartProps) {
-  const [given, setGiven] = useState('');
-  const [surname, setSurname] = useState('');
+  const google = account.google;
+  const [given, setGiven] = useState(google?.given ?? '');
+  const [surname, setSurname] = useState(google?.surname ?? '');
+  const googlePhoto = useGooglePhoto(google?.photoUrl);
+  const [usePhoto, setUsePhoto] = useState(true);
   const [gender, setGender] = useState<Gender | ''>('');
   const [familyName, setFamilyName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -195,7 +216,9 @@ export function StartScreen({ store, account, onStarted, onRetry, onSignOut }: S
     setBusy(true);
     setError('');
     try {
-      await startFamily(store, { familyName: family, given, surname, gender });
+      const me = await startFamily(store, { familyName: family, given, surname, gender });
+      // The tree is started either way: a picture that cannot be saved can be added from the profile.
+      if (usePhoto && googlePhoto.step === 'ready') await applyGoogleDetails(store, me, { photo: googlePhoto.photo });
       onStarted();
     } catch (cause) {
       setError(explain(cause, 'A tree could not be started for this account. If you are already in a tree, choose “Look again”.'));
@@ -221,7 +244,7 @@ export function StartScreen({ store, account, onStarted, onRetry, onSignOut }: S
           <p>{ended.body}</p>
         </div>
       )}
-      <EnterCode store={store} onJoined={onStarted} onWaiting={checkClaim} />
+      <EnterCode store={store} google={google} onJoined={onStarted} onWaiting={checkClaim} />
       <div className="gate-actions">
         <button type="button" className="button" onClick={onRetry}>
           Look again
@@ -234,6 +257,17 @@ export function StartScreen({ store, account, onStarted, onRetry, onSignOut }: S
       <form className="gate-start" onSubmit={submit} noValidate>
         <h2>Or start a tree of your own</h2>
         <p className="hint">You will be its first member and its admin, and can add your relatives from your profile.</p>
+        {google && <p className="hint">Your name and photo come from your Google account. Change them here if you like.</p>}
+        {googlePhoto.step === 'loading' && <p className="hint">Getting your Google photo…</p>}
+        {googlePhoto.step === 'ready' && (
+          <div className="google-photo">
+            <img src={googlePhoto.photo} alt="" width={56} height={56} />
+            <label className="check">
+              <input type="checkbox" checked={usePhoto} onChange={(e) => setUsePhoto(e.target.checked)} />
+              <span>Use my Google photo</span>
+            </label>
+          </div>
+        )}
         <label className="field">
           <span>Your first name</span>
           <input type="text" value={given} autoComplete="given-name" onChange={(e) => setGiven(e.target.value)} />
@@ -290,12 +324,16 @@ export function LoadFailed({ account, offline, onRetry, onSignOut }: { account: 
 }
 
 /** Where a relative's invitation code is entered, checked against the person it is for, and used. */
-function EnterCode({ store, onJoined, onWaiting }: { store: Store; onJoined(): void; onWaiting(): void }) {
+function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; google?: GoogleDetails; onJoined(): void; onWaiting(): void }) {
   const [typed, setTyped] = useState('');
   const [preview, setPreview] = useState<{ code: string; who: Preview } | null>(null);
   const check = useAction('preview');
   const join = useAction('redeem');
   const code = normaliseCode(typed);
+  const googlePhoto = useGooglePhoto(preview ? google?.photoUrl : undefined);
+  const googleName = google ? `${google.given} ${google.surname}`.trim() : '';
+  const [takeName, setTakeName] = useState(false);
+  const [takePhoto, setTakePhoto] = useState(false);
 
   const look = (e: FormEvent) => {
     e.preventDefault();
@@ -315,6 +353,25 @@ function EnterCode({ store, onJoined, onWaiting }: { store: Store; onJoined(): v
         <p className="hint">
           Your close relatives who have accounts are asked to agree first. Joining makes you close family to them.
         </p>
+        {google && (
+          <fieldset className="gate-offer">
+            <legend>From your Google account</legend>
+            {googleName && (
+              <label className="check">
+                <input type="checkbox" checked={takeName} onChange={(e) => setTakeName(e.target.checked)} />
+                <span>Use my name, {googleName}</span>
+              </label>
+            )}
+            {googlePhoto.step === 'ready' && (
+              <label className="check">
+                <input type="checkbox" checked={takePhoto} onChange={(e) => setTakePhoto(e.target.checked)} />
+                <img src={googlePhoto.photo} alt="" width={32} height={32} />
+                <span>Use my photo</span>
+              </label>
+            )}
+            <p className="hint">These go on your profile once you have joined, and you can change them there.</p>
+          </fieldset>
+        )}
         <div className="gate-actions">
           <button
             type="button"
@@ -323,6 +380,16 @@ function EnterCode({ store, onJoined, onWaiting }: { store: Store; onJoined(): v
             onClick={() =>
               void join.run(async () => {
                 const status = await redeemInvitation(store, preview.code);
+                // Only once the profile is theirs. The tree opens either way; what is not saved can be changed from the profile.
+                if (status === 'claimed' && ((takeName && google) || (takePhoto && googlePhoto.step === 'ready'))) {
+                  const me = await myPersonId(store).catch(() => null);
+                  if (me) {
+                    await applyGoogleDetails(store, me, {
+                      ...(takeName && google ? { given: google.given, surname: google.surname } : {}),
+                      ...(takePhoto && googlePhoto.step === 'ready' ? { photo: googlePhoto.photo } : {}),
+                    });
+                  }
+                }
                 setPreview(null);
                 setTyped('');
                 if (status === 'claimed') onJoined();

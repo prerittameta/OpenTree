@@ -53,7 +53,7 @@ const SUPABASE_URL = 'https://msvyqbyhxywtepamntus.supabase.co';
 /**
  * In the built app only: tells the browser what the page may load and run. Scripts
  * and styles come from the app's own files, pictures are the app's own or stored
- * whole in the tree, and the only server it talks to is the project. So even text
+ * whole in the tree (and, once, the person's own Google photo, to be stored that way), and the only server it talks to is the project. So even text
  * that slipped past the app could not run as script or send the session elsewhere.
  * The dev server is left alone: it needs inline scripts to reload the page as files change.
  */
@@ -76,7 +76,8 @@ function contentRules(): Plugin {
         `default-src 'self'`,
         `script-src 'self' ${hashes.join(' ')}`,
         `style-src 'self'`,
-        `img-src 'self' data:`,
+        // Google's picture servers: the person's own Google photo, fetched once to be kept in the tree as a small stored picture.
+        `img-src 'self' data: https://*.googleusercontent.com`,
         `font-src 'self'`,
         `connect-src ${project}`,
         `object-src 'none'`,

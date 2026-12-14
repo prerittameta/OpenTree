@@ -43,7 +43,11 @@ function useMedia(query: string) {
     const onChange = () => setHolds(media.matches);
     onChange();
     media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
+    window.addEventListener('resize', onChange);
+    return () => {
+      media.removeEventListener('change', onChange);
+      window.removeEventListener('resize', onChange);
+    };
   }, [query]);
   return holds;
 }

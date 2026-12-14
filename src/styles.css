@@ -2164,10 +2164,15 @@ button {
 
   .grove-bar {
     flex-wrap: nowrap;
-    justify-content: space-between;
+  }
+
+  .grove-bar .brand {
+    order: 1;
+    margin-right: auto;
   }
 
   .grove-menu {
+    order: 2;
     margin-left: 0;
   }
 

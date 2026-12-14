@@ -4,11 +4,28 @@ The prototype kept the whole tree in one browser. Now a relative signs in, and t
 
 ## Signing in
 
-1. Signed out, the app shows one screen: enter your email.
-2. The server emails a link. The app says "Check your email".
-3. Opening the link, in the same browser that asked for it, signs in and shows the tree.
+Signed out, the app shows one screen, with two ways in. There is no password.
 
-There is no password. The link works once, for one hour, and only in the browser that asked for it. Opened anywhere else, it does nothing, and the app says to ask for a new one there. Signing out is in the "..." menu and signs out this device only.
+**With Google.** "Continue with Google" is the main button.
+
+1. Pressing it takes the browser to Google, which asks which account to use.
+2. Google sends the browser back to the app with a one-time code in the address. The app swaps the code for a session and takes the code out of the address bar.
+3. The first time, this makes the account. Every later time, from any device, signs in to the same account. There is no separate "sign up".
+
+The app asks Google for nothing but who the person is: their name, their email address and their picture. A relative who already signed in by email link with the same Google address gets the same account, since Google has confirmed the address.
+
+**With an email link.** Below the Google button, the same screen takes an email address.
+
+1. The server emails a link. The app says "Check your email".
+2. Opening the link, in the same browser that asked for it, signs in and shows the tree.
+
+The link works once, for one hour, and only in the browser that asked for it. Opened anywhere else, it does nothing, and the app says to ask for a new one there.
+
+Both ways keep the person signed in. Closing and reopening the browser changes nothing until they choose "Sign out" in the "..." menu, which signs out this device only.
+
+A relative who was invited with a code signs in first, by either way, and then types the code. The sign-in screen says so, in one line; the box for the code stays where it was, on the screen shown to an account that is in no tree yet.
+
+**Name and photo from Google.** When an account that signed in with Google starts a tree, the first name and surname are filled in from Google and the Google photo is offered with a tick box ("Use my Google photo"). All of it can be changed before pressing "Start my own tree". When such an account checks an invitation code, the card offers "Use my name" and "Use my photo", both unticked; if ticked, they go on the profile once the claim has gone through, and a claim that waits for relatives to agree gets neither. Nothing else is read from Google, and nothing is stored with Google's address on it: the photo is fetched once and kept in the tree like any other photo, as a small picture stored whole.
 
 What the app does to be gentle with a small email allowance:
 
@@ -21,16 +38,16 @@ An account that is nobody in a tree yet sees nothing of anyone's tree. It is off
 
 ## What the browser keeps
 
-- **The session.** The Supabase client keeps it in the browser's local storage, so that a reload stays signed in, and renews it in the background. Signing out removes it from the browser and takes the tree off the screen, also when the server cannot be reached to be told. Anyone who can use the unlocked device while it is signed in can open the tree, as with any site that stays signed in. A session that was copied off the device before signing out goes on working until it runs out, within the hour.
-- **A one-time key for the link**, from asking for a link until it is opened. It is what ties the link to this browser.
-- **That a link was sent**, and to which address, for the tab, so a reload does not ask for another email.
+- **The session.** The Supabase client keeps it in the browser's local storage, so that a reload, or closing and reopening the browser, stays signed in, and renews it in the background. Google's own tokens, which the project hands over with a Google sign-in, are removed before the session is written: Open Tree never acts as the person at Google, so it keeps none. How long a session lasts without being used is the project's setting (Authentication, Sessions); the default has no time limit. Signing out removes it from the browser and takes the tree off the screen, also when the server cannot be reached to be told. Anyone who can use the unlocked device while it is signed in can open the tree, as with any site that stays signed in. A session that was copied off the device before signing out goes on working until it runs out, within the hour.
+- **A one-time key for the link or for the return from Google**, from asking until it comes back. It is what ties the link to this browser.
+- **That a link was sent**, and to which address, for the tab, so a reload does not ask for another email. And **that the tab left for Google**, so that a cancelled return can say so. Both are gone when the tab closes.
 - **The theme, the script for relation names, and whether the first tip was dismissed**, as before.
 - **Not the tree.** It is fetched each time the app opens and after every change, and held in memory only.
 - **A tree from the prototype**, if this browser was used with it before sign-in existed. The app no longer reads it. While it is there, the menu offers to save it as a file and to remove it.
 
 The built app carries rules for the browser (a content security policy): it runs only its own scripts, shows only its own pictures and pictures stored whole in the tree, and talks only to the project. A photo that is an address on another site is not shown, since fetching it would tell that site who opened the tree.
 
-The link in the email carries a one-time code, never the session, and the code is only good together with the key kept in the browser that asked. So a link cannot be used to sign someone in to another person's account, a link that is forwarded or read by someone else opens nothing, and no session is ever in an address or in the browser's history. The app clears the code from the address once it is used.
+The link in the email, and the return from Google, carry a one-time code, never the session, and the code is only good together with the key kept in the browser that asked. So a link cannot be used to sign someone in to another person's account, a link that is forwarded or read by someone else opens nothing, and no session is ever in an address or in the browser's history. The app clears the code from the address once it is used.
 
 An address that does carry a session after the `#`, as links from before this did, is never accepted. The first thing the app does when it opens is take whatever a sign-in left out of the address bar, unread, and ask for a new link. Nobody is signed in by such an address, and one opened while signed in changes nothing.
 
@@ -68,7 +85,18 @@ Every change goes to the server, which checks it and may refuse:
 
 These need the owner's own access. Each reads its secret from the environment and never prints or stores it.
 
-**Dashboard, once.** Under Authentication, URL Configuration, add the address the app is opened at to "Redirect URLs", for example `http://localhost:5184/**`, and set "Site URL" to it. The link in the email only comes back to an address listed there. Keep the list to addresses you run the app at: anyone can ask for a link that comes back to any address on it.
+**Where sign-in comes back to.** The app asks both Google and the email link to return to the address it is open at, and that address is chosen in one function, `returnAddress()` in `src/lib/redirect.ts`. A phone app later answers to an address of its own, such as `opentree://`, by changing that function alone; the address must then also be added to the list below.
+
+**Dashboard, once.** Under Authentication, URL Configuration, add the address the app is opened at to "Redirect URLs", for example `http://localhost:5184/**`, and set "Site URL" to it. Both the email link and the return from Google only come back to an address listed there; any other address is replaced by the Site URL.
+
+**Google.** Turning on Google sign-in is done in the Google Cloud Console and in the dashboard, by the owner, in this order. The client secret is typed into the dashboard and nowhere else.
+
+1. Google Cloud Console, a project of your own, "Google Auth Platform" (or "APIs & Services", "OAuth consent screen"): choose "External". App name `Open Tree`; your support email and developer contact. Under authorised domains add `msvyqbyhxywtepamntus.supabase.co`. Scopes: `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile`, and no others. Publish the app ("In production") so any relative can sign in; while it is "Testing", only the test users you list can.
+2. "Clients", "Create client", type "Web application", name `Open Tree`. Authorised JavaScript origins: `http://localhost:5185`, `http://localhost:5186`, `http://localhost:5187`, and the address the app is later put at. Authorised redirect URI, exactly: `https://msvyqbyhxywtepamntus.supabase.co/auth/v1/callback`. Create, and copy the Client ID and the Client secret.
+3. Supabase dashboard, Authentication, Sign In / Providers, Google: switch on "Enable Sign in with Google", paste the Client ID, paste the Client secret, leave "Skip nonce checks" and "Allow users without an email" off, Save.
+4. Authentication, URL Configuration, Redirect URLs: add `http://localhost:5185/**`, `http://localhost:5186/**` and `http://localhost:5187/**`, and the real address with `/**` when there is one.
+
+Until step 3 is done the app says "Google sign-in is not switched on yet" when the button is pressed: it asks the project which sign-in methods it offers before leaving the page. Keep the list to addresses you run the app at: anyone can ask for a link that comes back to any address on it.
 
 **Where the built app is put.** Give it an address of its own, not a folder of a site shared with other pages, since pages at the same address share the browser's storage. Have the host send the header `Content-Security-Policy: frame-ancestors 'none'`, which a page cannot set for itself; the built app also refuses to run inside another page.
 
@@ -112,5 +140,5 @@ The server holds more than the prototype's screens know how to show. Until they 
 - **Removing a person**, or correcting a parent or partner link. The server allows neither yet.
 - **Who has an account.** The server does not say, so the app cannot tell beforehand that a change to someone's profile will be refused; it tries and reports.
 - **A child's default for name and photo, to someone who cannot see the child's year of birth.** A child's name is shared with the family only, unless set otherwise. An admin who is not close family cannot see the year, so the edit form shows "Linked families" for a child whose level was never chosen. The server applies the right level either way.
-- **Invitations**, claiming a profile, admin screens, and sign-in with Google or a phone number.
+- **Sign-in with a phone number.**
 - **Family names and colours** cannot be changed from the app, and a new family is always marigold.

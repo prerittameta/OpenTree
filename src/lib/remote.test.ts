@@ -14,7 +14,7 @@ import { buildGraph, fullName } from './graph';
 import { kinshipFrom, shortLabel } from './kinship';
 import { computeLayout } from './layout';
 import { canEdit, canSee } from './privacy';
-import { CANNOT_ADD, DATABASE_WORDS, addRelative, dateParts, explain, isPhoto, loadTree, savePerson, startFamily } from './remote';
+import { CANNOT_ADD, DATABASE_WORDS, addRelative, applyGoogleDetails, dateParts, explain, isPhoto, loadTree, savePerson, startFamily } from './remote';
 
 let db: Db;
 beforeAll(async () => {
@@ -314,6 +314,29 @@ describe('adding relatives through the database', () => {
 
       const again = await asAccount(db.pg, NO_CLAIM_USER, (store) => startFamily(store, { familyName: 'Rao', given: 'Lakshmi', surname: 'Rao', gender: 'f' })).catch((e: unknown) => e);
       expect(explain(again, 'no')).toBe('no');
+    }),
+  );
+
+  it(
+    'puts the name and photo a person took from Google on their own new profile, and on nobody else’s',
+    scene(async () => {
+      const photo = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBD';
+      const me = await asAccount(db.pg, NO_CLAIM_USER, async (store) => {
+        const id = await startFamily(store, { familyName: 'Rao', given: 'Kav', surname: '', gender: 'f' });
+        expect(await applyGoogleDetails(store, id, { given: 'Kavya', surname: 'Rao', photo })).toBe(true);
+        return id;
+      });
+      const tree = (await asAccount(db.pg, NO_CLAIM_USER, loadTree))!;
+      expect(tree.meId).toBe(me);
+      expect(tree.people[0]).toMatchObject({ given: 'Kavya', surname: 'Rao', photo });
+
+      // A picture that is not stored whole is not saved, and the server refuses another person's profile.
+      await asAccount(db.pg, NO_CLAIM_USER, async (store) => {
+        expect(await applyGoogleDetails(store, me, { photo: 'https://lh3.googleusercontent.com/a/x' })).toBe(true);
+      });
+      expect(((await asAccount(db.pg, NO_CLAIM_USER, loadTree))!).people[0].photo).toBe(photo);
+      expect(await asAccount(db.pg, NO_CLAIM_USER, (store) => applyGoogleDetails(store, db.person('arjun'), { given: 'Someone', photo }))).toBe(false);
+      expect(find(await treeOf('arjun'), 'arjun')?.given).not.toBe('Someone');
     }),
   );
 });

@@ -6,7 +6,7 @@ It is for families who want one shared tree that relatives can sign in to, add t
 
 **It is early.** It has been built and tried with a made-up family and a handful of testers, not yet with the public. The details of your relatives are only as safe as the access rules described in [The database and who may read it](docs/database.md): the server refuses everything and then opens exactly what each person allowed. Read that page before you put a real family in. To report a leak, see [SECURITY.md](SECURITY.md).
 
-A relative signs in with a link sent to their email, and the tree they see and edit is kept on a server, which sends each person only what the privacy levels allow. Two pages explain it in plain words: [Signing in and the tree on the server](docs/sign-in.md) and [The database and who may read it](docs/database.md).
+A relative signs in with their Google account, or with a link sent to their email, and the tree they see and edit is kept on a server, which sends each person only what the privacy levels allow. Two pages explain it in plain words: [Signing in and the tree on the server](docs/sign-in.md) and [The database and who may read it](docs/database.md).
 
 The made-up family of the prototype, the Sharmas and the Mishras, 58 people joined by one marriage, can be loaded into a project to try it.
 
@@ -60,7 +60,7 @@ Until the two settings above are made, the emailed link sends the person to the 
 - **The tree.** Drag to move, pinch or scroll to zoom. Both families sit on one canvas, with the marriage that joins them drawn as a dotted line. A garland of marigolds marks relatives who have passed away.
 - **Relation names.** Every person carries the name of their relation to you, in Devanagari or in English letters, followed by the English word (भतीजा / Nephew). "How are two people related?" lights the path between any two people and names the relation in both directions.
 - **Indian details.** Gotra, kuldevta or kuldevi, native village, rashi, nakshatra, name at home, name in your own script, surname before marriage.
-- **Signing in.** Enter an email, open the link that arrives in the same browser, and you are signed in. There is no password. Signing out is in the menu.
+- **Signing in.** Continue with Google in one tap, or enter an email and open the link that arrives in the same browser. There is no password, and you stay signed in until you sign out in the menu. Google sign-in has to be switched on in the project first: see [Signing in](docs/sign-in.md).
 - **Privacy.** Each group of details has its own audience: only me, close family, my family, or linked families. The server sends your browser only what you may see; the rest shows as a locked card or a note. "See the tree as" shows what another relative would see, out of the part of the tree that you can see.
 - **Editing.** Add a parent, partner, sibling or child, add a photo, change any detail. A person edits their own profile, parents edit a child's, and family admins edit their family's. The server checks every change, and the app says so when it refuses one.
 - **Light and dark.** The menu offers Light, Dark and Match the device. The app opens in Light and remembers the choice on the device.
@@ -79,7 +79,8 @@ React, TypeScript and Vite. The only other things shipped to the browser are the
 | `src/data/kinshipTerms.ts` | The Hindi relation names, one line each |
 | `src/lib/layout.ts` | Places everyone on the canvas |
 | `src/lib/privacy.ts` | Who may see and edit what |
-| `src/lib/signin.ts` | The steps of signing in with an emailed link |
+| `src/lib/signin.ts` | The steps of signing in with Google or an emailed link |
+| `src/lib/redirect.ts`, `src/lib/google.ts` | Where a sign-in comes back to, in one place, and the name and photo taken from Google |
 | `src/lib/backend.ts`, `src/lib/supabase.ts` | What the app asks of a server, and the hosted project that answers |
 | `src/lib/remote.ts` | Reading the tree from the server and saving changes through it |
 | `src/lib/store.ts` | The saved-copy format, and the prototype's own editing, which the app no longer uses |

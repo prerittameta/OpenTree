@@ -2157,16 +2157,18 @@ button {
     position: static;
   }
 
-  .grove-who {
+  .grove-who,
+  .grove-spacer {
     display: none;
   }
 
   .grove-bar {
     flex-wrap: nowrap;
+    justify-content: space-between;
   }
 
   .grove-menu {
-    margin-left: auto;
+    margin-left: 0;
   }
 
   .grove-menu-button {

@@ -30,22 +30,19 @@ export async function applyPracticeShapes(db: Db): Promise<void> {
   ] as const) {
     await db.admin('insert into people (id) values ($1)', [id]);
     await db.admin('update people set gender = $2 where id = $1', [id, gender]);
-    await db.admin(
-      `insert into person_identity (person_id, given, surname) values ($1, $2, 'Sharma')`,
-      [id, given],
-    );
+    await db.admin(`update person_identity set given = $2, surname = 'Sharma' where person_id = $1`, [id, given]);
     await db.admin('insert into family_members (family_id, person_id) values ($1, $2)', [sharma, id]);
   }
   await db.admin(`insert into parent_links (child_id, parent_id, kind) values ($1, $2, 'birth'), ($1, $3, 'step')`, [dev, sneha, mohan]);
   const pair = [dinesh, lata].sort();
   await db.admin('insert into unions (partner_a, partner_b) values ($1, $2)', pair);
   await db.admin(
-    `insert into union_details (union_id, kind, partner_a_order, partner_b_order, married_on)
-     select id, 'married',
-            case when partner_a = $3 then 3 else 1 end,
-            case when partner_b = $3 then 3 else 1 end,
-            '2010'
-       from unions where partner_a = $1 and partner_b = $2`,
+    `update union_details
+        set kind = 'married', married_on = '2010',
+            partner_a_order = case when partner_a = $3 then 3 else 1 end,
+            partner_b_order = case when partner_b = $3 then 3 else 1 end
+       from unions
+      where union_details.union_id = unions.id and unions.partner_a = $1 and unions.partner_b = $2`,
     [pair[0], pair[1], dinesh],
   );
 

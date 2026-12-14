@@ -36,7 +36,13 @@ jobs:
 
       - name: Build the debug APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        shell: bash
+        run: ./gradlew assembleDebug --console=plain 2>&1 | tee ../gradle.log
+
+      - name: Show the end of the Gradle log
+        if: failure()
+        run: |
+          tail -n 60 gradle.log | grep -vE '^\s*$' | head -c 6000 | awk 'BEGIN{ORS="%0A"} {print}' | sed 's/^/::error title=gradle::/'
 
       - uses: actions/upload-artifact@v4
         with:

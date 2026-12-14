@@ -1848,3 +1848,283 @@ button {
     animation: none;
   }
 }
+
+/* Home: groves and the desk */
+
+.view-stack {
+  height: 100%;
+  position: relative;
+}
+
+.view-home,
+.view-tree {
+  position: absolute;
+  inset: 0;
+}
+
+.grove-page {
+  height: 100%;
+  overflow: auto;
+  background: var(--canvas);
+  color: var(--text);
+}
+
+.grove-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--paper-edge);
+}
+
+.grove-spacer {
+  flex: 1;
+}
+
+.grove-who {
+  color: var(--text-soft);
+}
+
+.grove-themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.grove-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 12px 22px 0;
+}
+
+.grove-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 18px;
+  align-items: start;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 18px 22px 64px;
+}
+
+.grove-hero h1 {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: var(--step-3);
+  line-height: 1.05;
+  margin: 0 0 8px;
+}
+
+.grove-eyebrow {
+  margin: 0 0 6px;
+  font-size: var(--step--1);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--relation);
+  font-weight: 700;
+}
+
+.grove-lede {
+  margin: 0 0 14px;
+  color: var(--text-soft);
+  max-width: 62ch;
+}
+
+.grove-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.grove-card,
+.grove-desk,
+.grove-event {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--paper-edge);
+}
+
+.grove-card {
+  border-radius: 18px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.grove-face {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0;
+  color: inherit;
+}
+
+.grove-swatch {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.grove-swatch.is-marigold {
+  background: var(--family-marigold);
+}
+
+.grove-swatch.is-teal {
+  background: var(--family-teal);
+}
+
+.grove-card h2 {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: var(--step-2);
+  margin: 0;
+  line-height: 1.15;
+}
+
+.grove-native,
+.grove-meta,
+.grove-detail dt,
+.grove-item p,
+.grove-event p,
+.grove-desk .grove-lede {
+  color: var(--ink-soft);
+}
+
+.grove-native,
+.grove-meta {
+  display: block;
+  font-family: var(--sans);
+  font-size: var(--step--1);
+  font-weight: 400;
+}
+
+.grove-detail {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+
+.grove-detail dl {
+  display: grid;
+  grid-template-columns: 108px 1fr;
+  gap: 4px 8px;
+  margin: 0 0 10px;
+}
+
+.grove-detail dd {
+  margin: 0;
+}
+
+.grove-desk {
+  border-radius: 18px;
+  padding: 14px;
+  position: sticky;
+  top: 12px;
+}
+
+.grove-desk h2 {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: var(--step-2);
+  margin: 0 0 4px;
+}
+
+.grove-desk .grove-eyebrow {
+  color: var(--family-marigold-text);
+}
+
+.grove-item {
+  border-top: 1px solid var(--rule);
+  padding: 10px 0;
+}
+
+.grove-item h3 {
+  margin: 0 0 4px;
+  font-size: var(--step-0);
+}
+
+.grove-item p {
+  margin: 0 0 8px;
+}
+
+.grove-updates {
+  margin-top: 22px;
+}
+
+.grove-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.grove-filters .button[aria-pressed='true'],
+.grove-themes .button[aria-pressed='true'] {
+  background: var(--you-bg);
+  color: var(--you-text);
+  border-color: transparent;
+}
+
+.grove-thread {
+  border-left: 2px solid var(--link);
+  margin-left: 6px;
+  padding-left: 14px;
+}
+
+.grove-event {
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin: 0 0 10px;
+}
+
+.grove-when {
+  margin: 0 0 2px;
+  font-size: var(--step--1);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--family-marigold-text);
+  font-weight: 700;
+}
+
+.grove-event h3 {
+  margin: 0 0 4px;
+  font-size: var(--step-0);
+}
+
+.grove-event p {
+  margin: 0;
+}
+
+@media (max-width: 699px) {
+  .grove-bar,
+  .grove-columns,
+  .grove-tabs {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .grove-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .grove-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .grove-desk {
+    position: static;
+  }
+
+  .grove-who,
+  .grove-spacer {
+    display: none;
+  }
+
+  .grove-bar .brand {
+    flex: 1 0 100%;
+  }
+}

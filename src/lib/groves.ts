@@ -1,0 +1,175 @@
+/**
+ * The grove cards on the home screen, worked out only from the tree the server
+ * already sent. A family the viewer does not belong to, and that is not linked
+ * to one they do belong to, is left out. Nothing this file shows is fetched again.
+ */
+import type { Family, Person, TreeData } from '../types';
+import type { Graph } from './graph';
+import { kinshipFrom, shortLabel } from './kinship';
+import { canSee } from './privacy';
+
+export type GroveRole = 'Admin' | 'Member' | 'Linked';
+
+export interface GroveCard {
+  familyId: string;
+  name: string;
+  nativeName?: string;
+  color: string;
+  role: GroveRole;
+  /** People in this family who are in the tree the viewer was sent. */
+  size: number;
+  sizeLabel: string;
+  /**
+   * Names of admins the viewer may see, for a family they belong to.
+   * Null on a linked family: the names are not shown, even when the server sent them.
+   */
+  admins: string[] | null;
+  adminsLabel: string;
+  /** Parents and partner in this family, by name only where the card is not locked. */
+  place: string;
+  /** "You belong here", or which of the viewer's own families this one is linked with. */
+  joined: string;
+}
+
+const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+
+/** "Four trees, still growing". The count is how many groves this person can see. */
+export function treesHeading(count: number): string {
+  const word = COUNT[count] ?? String(count);
+  return `${word} ${count === 1 ? 'tree' : 'trees'}, still growing`;
+}
+
+function roleOf(family: Family, meId: string, mine: Set<string>): GroveRole {
+  if (family.admins.includes(meId)) return 'Admin';
+  if (mine.has(family.id)) return 'Member';
+  return 'Linked';
+}
+
+function linkedThrough(data: TreeData, familyId: string, mine: Set<string>): string[] {
+  const names: string[] = [];
+  for (const id of mine) {
+    const joined = data.links.some(([a, b]) => (a === familyId && b === id) || (b === familyId && a === id));
+    if (!joined) continue;
+    const name = data.families.find((f) => f.id === id)?.name;
+    if (name) names.push(name);
+  }
+  return names.sort((a, b) => a.localeCompare(b));
+}
+
+/** A name from a card the server did not lock. Null when the name was withheld. */
+function shownName(data: TreeData, graph: Graph, person: Person | undefined): string | null {
+  if (!person || !canSee(data, graph, data.meId, person, 'identity')) return null;
+  const name = `${person.given} ${person.surname}`.trim();
+  return name || null;
+}
+
+function placeLine(data: TreeData, graph: Graph, familyId: string): string {
+  const me = graph.byId.get(data.meId);
+  if (!me) return 'No parent or partner of yours is in this tree';
+  const kin = kinshipFrom(graph, data.meId);
+  const inFamily = (id: string) => graph.byId.get(id)?.families.includes(familyId) ?? false;
+
+  const phrase = (id: string, unnamed: string): string | null => {
+    const person = graph.byId.get(id);
+    const name = shownName(data, graph, person);
+    if (!name) return unnamed;
+    const label = shortLabel(kin.get(id), 'hi');
+    return label && label !== 'आप / You' ? `${name}, ${label}` : name;
+  };
+
+  const bits: string[] = [];
+  const parents = me.parents.filter(inFamily);
+  const namedParents = parents.map((id) => phrase(id, '')).filter(Boolean);
+  const hiddenParents = parents.length - namedParents.length;
+  if (namedParents.length) bits.push(namedParents.length === 1 ? `Parent: ${namedParents[0]}` : `Parents: ${namedParents.join(' and ')}`);
+  if (hiddenParents === 1) bits.push('A parent is in this tree, and their name is not shown');
+  if (hiddenParents > 1) bits.push('Parents are in this tree, and their names are not shown');
+
+  const partners = (graph.partners.get(data.meId) ?? []).filter(inFamily);
+  const namedPartners = partners.map((id) => phrase(id, '')).filter(Boolean);
+  const hiddenPartners = partners.length - namedPartners.length;
+  if (namedPartners.length) bits.push(namedPartners.length === 1 ? `Partner: ${namedPartners[0]}` : `Partners: ${namedPartners.join(' and ')}`);
+  if (hiddenPartners > 0) bits.push(hiddenPartners === 1 ? 'A partner is in this tree, and their name is not shown' : 'Partners are in this tree, and their names are not shown');
+
+  return bits.join('. ') || 'No parent or partner of yours is in this tree';
+}
+
+function adminLine(data: TreeData, graph: Graph, family: Family): { admins: string[] | null; adminsLabel: string } {
+  const names: string[] = [];
+  for (const id of family.admins) {
+    if (id === data.meId) {
+      names.push('You');
+      continue;
+    }
+    const name = shownName(data, graph, graph.byId.get(id));
+    if (name) names.push(name);
+  }
+  names.sort((a, b) => (a === 'You' ? -1 : b === 'You' ? 1 : a.localeCompare(b)));
+  return { admins: names, adminsLabel: names.join(', ') || 'None you can see' };
+}
+
+/**
+ * One card for each family this person belongs to, then each family linked with
+ * one of those. Order is admins' own trees, then other trees they belong to, then
+ * linked ones, and by name inside each.
+ */
+export function groveCards(data: TreeData, graph: Graph): GroveCard[] {
+  const me = graph.byId.get(data.meId);
+  if (!me) return [];
+  const mine = new Set(me.families);
+  const visible = data.families.filter((family) => {
+    if (mine.has(family.id)) return true;
+    return data.links.some(([a, b]) => (a === family.id && mine.has(b)) || (b === family.id && mine.has(a)));
+  });
+
+  const cards = visible.map((family) => {
+    const role = roleOf(family, data.meId, mine);
+    const size = data.people.filter((p) => p.families.includes(family.id)).length;
+    const admins = role === 'Linked' ? { admins: null, adminsLabel: 'not shown' } : adminLine(data, graph, family);
+    const via = linkedThrough(data, family.id, mine);
+    return {
+      familyId: family.id,
+      name: family.name,
+      nativeName: family.nativeName,
+      color: family.color,
+      role,
+      size,
+      sizeLabel: `${size} ${size === 1 ? 'person' : 'people'} you can see`,
+      admins: admins.admins,
+      adminsLabel: admins.adminsLabel,
+      place: placeLine(data, graph, family.id),
+      joined: role === 'Linked' ? `Linked with ${via.join(' and ')}` : 'You belong here',
+    };
+  });
+
+  const rank: Record<GroveRole, number> = { Admin: 0, Member: 1, Linked: 2 };
+  return cards.sort((a, b) => rank[a.role] - rank[b.role] || a.name.localeCompare(b.name));
+}
+
+/**
+ * The part of the tree drawn for one grove: people who belong to that family.
+ * When the signed-in person is not a member, `lens` is their card, kept so the
+ * canvas still knows who is looking, and left out of the drawing.
+ */
+export function treeOfFamily(data: TreeData, familyId: string): { tree: TreeData; lens: Person | null } {
+  const member = new Set(data.people.filter((p) => p.families.includes(familyId)).map((p) => p.id));
+  const me = data.people.find((p) => p.id === data.meId) ?? null;
+  const people = data.people
+    .filter((p) => member.has(p.id))
+    .map((p) => ({
+      ...p,
+      parents: p.parents.filter((id) => member.has(id)),
+      stepParents: p.stepParents?.filter((id) => member.has(id)),
+      families: p.families.filter((id) => id === familyId),
+    }));
+  return {
+    lens: me && !member.has(me.id) ? { ...me, parents: [], stepParents: [], families: me.families } : null,
+    tree: {
+      ...data,
+      people,
+      unions: data.unions.filter((u) => member.has(u.a) && member.has(u.b)),
+      families: data.families.filter((f) => f.id === familyId),
+      links: [],
+    },
+  };
+}

@@ -31,6 +31,8 @@ interface Props {
   onManage(tab: ManageTab): void;
   /** Set while this browser still holds the tree the prototype kept before there was sign-in. */
   kept?: { onSave(): void; onRemove(): void };
+  /** Leaves this tree for the grove home. Absent on a tree that is the whole app. */
+  onBack?(): void;
 }
 
 function matches(p: Person, query: string) {
@@ -94,6 +96,11 @@ export function TopBar(props: Props) {
   return (
     <header className="topbar">
       <div className="brand">
+        {props.onBack && (
+          <button type="button" className="bar-button is-small" onClick={props.onBack}>
+            All trees
+          </button>
+        )}
         <BrandMark size={26} />
         <span className="brand-name">Open Tree</span>
       </div>

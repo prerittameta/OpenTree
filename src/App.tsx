@@ -6,6 +6,8 @@ import { kinshipBetween, kinshipFrom } from './lib/kinship';
 import { computeLayout } from './lib/layout';
 import { canEdit, canSee } from './lib/privacy';
 import { loadRequests, loadSentRequests, namesIn, type SentRequest } from './lib/family';
+import { treeOfFamily } from './lib/groves';
+import { GroveHome } from './components/GroveHome';
 import { CANNOT_ADD, addRelative, askToAddRelative, explain, loadTree, savePerson } from './lib/remote';
 import { returnAddress } from './lib/redirect';
 import { createSignIn } from './lib/signin';
@@ -129,16 +131,42 @@ function Home(props: HomeProps) {
   if (!loaded.data.people.some((p) => p.id === loaded.data.meId)) {
     return <RemovedSelf store={backend} account={account} personId={loaded.data.meId} onBack={retry} onSignOut={props.onSignOut} />;
   }
-  return <Tree {...props} data={loaded.data} onReload={load} />;
+  return <SignedIn {...props} data={loaded.data} onReload={load} />;
+}
+
+/** Home, and one open tree, kept mounted so coming back does not forget either. */
+function SignedIn(props: TreeProps) {
+  const [shown, setShown] = useState<string | null>(null);
+  const [kept, setKept] = useState<string | null>(null);
+  const open = (id: string) => {
+    setKept(id);
+    setShown(id);
+  };
+  const slice = useMemo(() => (kept ? treeOfFamily(props.data, kept) : null), [props.data, kept]);
+  return (
+    <div className="view-stack">
+      <div className="view-home" hidden={shown !== null}>
+        <GroveHome {...props} onOpen={open} />
+      </div>
+      {slice && (
+        <div className="view-tree" hidden={shown === null}>
+          <Tree key={kept} {...props} data={slice.tree} lens={slice.lens} onBack={() => setShown(null)} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface TreeProps extends HomeProps {
   data: TreeData;
   /** Reads the tree from the server again, after a change. */
   onReload(): Promise<TreeData | null>;
+  /** The signed-in person when this grove does not contain them. Not drawn. */
+  lens?: Person | null;
+  onBack?(): void;
 }
 
-function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSignOut }: TreeProps) {
+function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSignOut, lens = null, onBack }: TreeProps) {
   const [viewerChoice, setViewerChoice] = useState(data.meId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
@@ -152,8 +180,8 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   const canvas = useRef<CanvasHandle>(null);
   const narrow = useMedia('(max-width: 760px)');
 
-  const graph = useMemo(() => buildGraph(data), [data]);
-  const layout = useMemo(() => computeLayout(data, graph), [data, graph]);
+  const graph = useMemo(() => buildGraph(lens ? { ...data, people: [...data.people, lens] } : data), [data, lens]);
+  const layout = useMemo(() => computeLayout(data, buildGraph(data)), [data]);
   const viewerId = graph.byId.has(viewerChoice) ? viewerChoice : data.meId;
   const viewer = graph.byId.get(viewerId)!;
   const kin = useMemo(() => kinshipFrom(graph, viewerId), [graph, viewerId]);
@@ -175,7 +203,8 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   // Open on the whole family, then settle on the person using the app.
   useEffect(() => {
     canvas.current?.fit(false);
-    const timer = setTimeout(() => canvas.current?.focus(data.meId), 700);
+    const homeId = data.people.some((p) => p.id === data.meId) ? data.meId : data.people[0]?.id;
+    const timer = setTimeout(() => homeId && canvas.current?.focus(homeId), 700);
     return () => clearTimeout(timer);
     // Runs once, when the tree first arrives.
   }, []);
@@ -360,6 +389,7 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
         onManage={setManage}
         onExport={exportTree}
         onSignOut={onSignOut}
+        onBack={onBack}
         kept={
           kept === null
             ? undefined

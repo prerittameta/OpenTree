@@ -1,0 +1,308 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { TreeData } from '../types';
+import type { Account, Store } from '../lib/backend';
+import {
+  answerRequest,
+  claimWords,
+  explainAction,
+  formatDay,
+  loadClaim,
+  loadInvitations,
+  loadRequests,
+  loadSentRequests,
+  namesIn,
+  requestWords,
+  sentRequestWords,
+  withdrawRequest,
+  type Claim,
+  type Invitation,
+  type Request,
+  type SentRequest,
+} from '../lib/family';
+import { buildGraph } from '../lib/graph';
+import { groveCards, treesHeading } from '../lib/groves';
+import { THEME_LABEL, THEME_SETTINGS, type ThemeSetting } from '../lib/theme';
+import { BrandMark } from './Icon';
+import { useAction } from './useAction';
+
+interface Props {
+  backend: Store;
+  account: Account;
+  data: TreeData;
+  theme: ThemeSetting;
+  onTheme(theme: ThemeSetting): void;
+  onSignOut(): void;
+  onReload(): Promise<TreeData | null>;
+  onOpen(familyId: string): void;
+}
+
+function useMedia(query: string) {
+  const [holds, setHolds] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const onChange = () => setHolds(media.matches);
+    onChange();
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [query]);
+  return holds;
+}
+
+interface Desk {
+  requests: Request[];
+  sent: SentRequest[];
+  invitations: Invitation[];
+  claim: Claim | null;
+}
+
+export function GroveHome({ backend: store, account, data, theme, onTheme, onSignOut, onReload, onOpen }: Props) {
+  const graph = useMemo(() => buildGraph(data), [data]);
+  const cards = useMemo(() => groveCards(data, graph), [data, graph]);
+  const who = useMemo(() => namesIn(data, graph), [data, graph]);
+  const narrow = useMedia('(max-width: 699px)');
+  const [pane, setPane] = useState<'trees' | 'desk'>('trees');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'all' | 'request'>('all');
+  const [desk, setDesk] = useState<Desk | null>(null);
+  const [deskError, setDeskError] = useState('');
+  const answer = useAction('answer');
+  const withdraw = useAction('withdraw');
+
+  const reloadDesk = useMemo(() => {
+    return async () => {
+      try {
+        const [requests, sent, invitations, claim] = await Promise.all([
+          loadRequests(store),
+          loadSentRequests(store),
+          loadInvitations(store),
+          loadClaim(store),
+        ]);
+        setDesk({ requests, sent, invitations, claim });
+        setDeskError('');
+      } catch (error) {
+        setDeskError(explainAction(error, 'load'));
+      }
+    };
+  }, [store]);
+
+  useEffect(() => {
+    void reloadDesk();
+  }, [reloadDesk, data]);
+
+  const events = useMemo(() => {
+    if (!desk) return [];
+    const rows: { id: string; kind: 'request' | 'invitation'; at: number; title: string; body: string }[] = [];
+    for (const request of desk.requests) {
+      const words = requestWords(request, who);
+      rows.push({ id: `in-${request.id}`, kind: 'request', at: request.createdAt, title: words.title, body: words.body });
+    }
+    for (const request of desk.sent) {
+      rows.push({
+        id: `out-${request.id}`,
+        kind: 'request',
+        at: request.createdAt,
+        title: sentRequestWords(request, who),
+        body: request.state === 'open' ? 'Still waiting for an answer.' : 'This request is no longer waiting.',
+      });
+    }
+    for (const invitation of desk.invitations) {
+      rows.push({
+        id: `inv-${invitation.id}`,
+        kind: 'invitation',
+        at: invitation.createdAt,
+        title: `Invitation ${invitation.state}`,
+        body: invitation.state === 'open' ? `Open until ${formatDay(invitation.expiresAt)}.` : `Made ${formatDay(invitation.createdAt)}.`,
+      });
+    }
+    return rows.sort((a, b) => b.at - a.at);
+  }, [desk, who]);
+
+  const shownEvents = filter === 'all' ? events : events.filter((event) => event.kind === 'request');
+  const waitingClaim = desk?.claim?.state === 'waiting' ? claimWords(desk.claim) : null;
+  const openInvites = desk?.invitations.filter((invitation) => invitation.state === 'open') ?? [];
+  const toAnswer = desk?.requests.filter((request) => request.state === 'open') ?? [];
+  const sentOpen = desk?.sent.filter((request) => request.state === 'open') ?? [];
+  const me = graph.byId.get(data.meId);
+  const whoName = me && who.name(me.id) ? who.name(me.id) : account.email;
+
+  const after = async (work: () => Promise<void>) => {
+    await work();
+    await reloadDesk();
+    await onReload().catch(() => undefined);
+  };
+
+  const trees = (
+    <div className="grove-main">
+      <section className="grove-hero">
+        <p className="grove-eyebrow">Living groves</p>
+        <h1>{treesHeading(cards.length)}</h1>
+        <p className="grove-lede">Tap a grove for your role, the people you can see, and the door in. A linked tree keeps its own permissions.</p>
+      </section>
+      <section className="grove-grid">
+        {cards.map((card) => {
+          const open = openId === card.familyId;
+          return (
+            <article key={card.familyId} className={`grove-card${open ? ' is-open' : ''}`}>
+              <button type="button" className="grove-face" aria-expanded={open} onClick={() => setOpenId(open ? null : card.familyId)}>
+                <span className={`grove-swatch is-${card.color}`} aria-hidden="true" />
+                <span>
+                  <h2>
+                    {card.name}
+                    {card.nativeName && <span className="grove-native">{card.nativeName}</span>}
+                  </h2>
+                  <span className="grove-meta">
+                    {card.role} · {card.sizeLabel}
+                  </span>
+                </span>
+              </button>
+              {open && (
+                <div className="grove-detail">
+                  <dl>
+                    <dt>Role</dt>
+                    <dd>{card.role}</dd>
+                    <dt>Size</dt>
+                    <dd>{card.sizeLabel}</dd>
+                    <dt>Admins</dt>
+                    <dd>{card.adminsLabel}</dd>
+                    <dt>Your place</dt>
+                    <dd>{card.place}</dd>
+                    <dt>How it joined</dt>
+                    <dd>{card.joined}</dd>
+                  </dl>
+                  <button type="button" className="button is-primary" onClick={() => onOpen(card.familyId)}>
+                    Open {card.name}
+                  </button>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </section>
+      <section className="grove-updates">
+        <p className="grove-eyebrow">Recent changes</p>
+        <div className="grove-filters">
+          <button type="button" className="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
+            All
+          </button>
+          <button type="button" className="button" aria-pressed={filter === 'request'} onClick={() => setFilter('request')}>
+            Requests
+          </button>
+        </div>
+        <div className="grove-thread">
+          {shownEvents.length === 0 && <p className="hint">Nothing here yet. Requests and invitations will show with their dates.</p>}
+          {shownEvents.map((event) => (
+            <article key={event.id} className="grove-event">
+              <p className="grove-when">{formatDay(event.at)}</p>
+              <h3>{event.title}</h3>
+              <p>{event.body}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+
+  const deskPane = (
+    <aside className="grove-desk">
+      <p className="grove-eyebrow">Your desk</p>
+      <h2>Your desk</h2>
+      <p className="grove-lede">Requests wait here until you answer. Invitations you made are listed without their codes.</p>
+      {deskError && (
+        <p className="error" role="alert">
+          {deskError}
+        </p>
+      )}
+      {!desk && !deskError && <p className="hint">Reading from the server…</p>}
+      {waitingClaim && (
+        <div className="grove-item">
+          <h3>{waitingClaim.title}</h3>
+          <p>{waitingClaim.body}</p>
+        </div>
+      )}
+      {toAnswer.map((request) => {
+        const words = requestWords(request, who);
+        return (
+          <div key={request.id} className="grove-item">
+            <h3>{words.title}</h3>
+            <p>{words.body}</p>
+            <div className="actions">
+              <button type="button" className="button is-primary" disabled={answer.busy} onClick={() => void answer.run(() => after(() => answerRequest(store, request.id, true)))}>
+                Accept
+              </button>
+              <button type="button" className="button is-danger" disabled={answer.busy} onClick={() => void answer.run(() => after(() => answerRequest(store, request.id, false)))}>
+                Decline
+              </button>
+            </div>
+          </div>
+        );
+      })}
+      {sentOpen.map((request) => (
+        <div key={request.id} className="grove-item">
+          <h3>{sentRequestWords(request, who)}</h3>
+          <p>Waiting for an answer.</p>
+          <button type="button" className="button" disabled={withdraw.busy} onClick={() => void withdraw.run(() => after(() => withdrawRequest(store, request.id)))}>
+            Withdraw
+          </button>
+        </div>
+      ))}
+      {openInvites.map((invitation) => (
+        <div key={invitation.id} className="grove-item">
+          <h3>Open invitation</h3>
+          <p>
+            Made {formatDay(invitation.createdAt)}. Open until {formatDay(invitation.expiresAt)}. The code was shown once, when it was made.
+          </p>
+        </div>
+      ))}
+      {desk && !waitingClaim && toAnswer.length === 0 && sentOpen.length === 0 && openInvites.length === 0 && (
+        <p className="hint">Nothing is waiting on you.</p>
+      )}
+      {answer.error && (
+        <p className="error" role="alert">
+          {answer.error}
+        </p>
+      )}
+      {withdraw.error && (
+        <p className="error" role="alert">
+          {withdraw.error}
+        </p>
+      )}
+    </aside>
+  );
+
+  return (
+    <div className="grove-page">
+      <header className="grove-bar">
+        <div className="brand">
+          <BrandMark size={26} />
+          <span className="brand-name">Open Tree</span>
+        </div>
+        <span className="grove-spacer" />
+        <div className="grove-themes" role="group" aria-label="Theme">
+          {THEME_SETTINGS.map((setting) => (
+            <button key={setting} type="button" className="button" aria-pressed={theme === setting} onClick={() => onTheme(setting)}>
+              {THEME_LABEL[setting]}
+            </button>
+          ))}
+        </div>
+        <span className="grove-who">{whoName}</span>
+        <button type="button" className="button" onClick={onSignOut}>
+          Sign out
+        </button>
+      </header>
+      {narrow && (
+        <div className="grove-tabs">
+          <button type="button" className={`button${pane === 'trees' ? ' is-primary' : ''}`} aria-pressed={pane === 'trees'} onClick={() => setPane('trees')}>
+            Trees
+          </button>
+          <button type="button" className={`button${pane === 'desk' ? ' is-primary' : ''}`} aria-pressed={pane === 'desk'} onClick={() => setPane('desk')}>
+            Your desk
+          </button>
+        </div>
+      )}
+      <div className="grove-columns">
+        {(!narrow || pane === 'trees') && trees}
+        {(!narrow || pane === 'desk') && deskPane}
+      </div>
+    </div>
+  );
+}

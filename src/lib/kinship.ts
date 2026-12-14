@@ -132,7 +132,7 @@ function build(g: Graph, seen: Map<string, Hop | null>, from: string, to: string
       steps.push({ code: codeFor(g, next, 'parent'), age: '', to: next });
     } else if (edges[i] === 'down') {
       steps.push({ code: codeFor(g, next, 'child'), age: '', to: next });
-    } else if (edges[i] === 'step' && edges[i + 1] === 'down') {
+    } else if (edges[i] === 'step' && edges[i + 1] === 'down' && g.stepParents.get(here)?.includes(next)) {
       const sibling = people[i + 2];
       steps.push({ code: codeFor(g, sibling, 'sibling') === 'Z' ? 'SZ' : 'SB', age: '', to: sibling });
       i++;
@@ -174,7 +174,7 @@ function build(g: Graph, seen: Map<string, Hop | null>, from: string, to: string
 /** "First wife", "Partner" or "Former wife" when the couple's record says so. */
 function spouseWords(g: Graph, from: string, to: string): [string, string, string] | null {
   const u = g.unions.find((item) => item.key === pairKey(from, to));
-  if (!u || u.ended === 'death') return null;
+  if (!u) return null;
   const gender = g.byId.get(to)?.gender;
   if (u.ended === 'parted') {
     if (gender === 'm') return ['पूर्व पति', 'Poorv Pati', 'Former husband'];
@@ -182,9 +182,9 @@ function spouseWords(g: Graph, from: string, to: string): [string, string, strin
     return ['पूर्व साथी', 'Poorv Saathi', 'Former partner'];
   }
   if (!u.married && !u.implied) return ['साथी', 'Saathi', 'Partner'];
-  const mine = g.unions
-    .filter((item) => item.a === from || item.b === from)
-    .filter((item) => item.ended !== 'death');
+  // An inferred couple is not a recorded marriage, so it is not "first" or "second".
+  if (u.implied) return null;
+  const mine = g.unions.filter((item) => (item.a === from || item.b === from) && !item.implied);
   if (mine.length < 2) return null;
   const place = (item: (typeof mine)[number]) => (item.a === from ? item.orderA : item.orderB);
   const ranked = [...mine].sort((x, y) => {

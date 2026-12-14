@@ -90,7 +90,7 @@ export function FamilyShapes({ data, graph, person, editable, nameOf, store, onC
         return (
           <div key={u.id} className="shape-row">
             <p>
-              {u.married === false ? 'Partner' : 'Marriage'} with {nameOf(other)}
+              {u.married === false ? 'Partner' : u.married === true ? 'Marriage' : 'Couple'} with {nameOf(other)}
               {u.ended === 'parted' && !how && ' · No longer together'}
               {how && ` · Ended by ${how.toLowerCase()}`}
             </p>

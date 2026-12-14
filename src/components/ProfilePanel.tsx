@@ -750,7 +750,7 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
                 <span>{nameOf(id)}</span>
               </label>
             ))}
-            <p className="hint">Untick a child of an earlier marriage, or one born outside this one.</p>
+            <p className="hint">Untick a child of an earlier marriage, or one born outside this one. A child who already has an account is asked first.</p>
           </fieldset>
         )}
         <label className="check">

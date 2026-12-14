@@ -329,3 +329,11 @@ describe('time and place of birth', () => {
     });
   });
 });
+
+describe('birth time', () => {
+  it('is a time of the day, not 24:00', async () => {
+    await db.sandbox(async () => {
+      await expect(db.admin(`update person_birthday set birth_time = '24:00' where person_id = $1`, [db.person('mahesh')])).rejects.toThrow();
+    });
+  });
+});

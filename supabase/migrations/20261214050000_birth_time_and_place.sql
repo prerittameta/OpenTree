@@ -15,11 +15,11 @@
 --                person was born, which is what a horoscope asks for; a zone would
 --                suggest it can be turned into another place's time, and it cannot
 --                without knowing the place and the year. The database checks it is a
---                time of day. The app writes it as 05:30.
+--                time of day, and not 24:00. The app writes it as 05:30.
 --   birth_place  short text, the same limit of 200 characters as a city.
 
 alter table public.person_birthday
-  add column birth_time time(0) without time zone,
+  add column birth_time time(0) without time zone check (birth_time < time '24:00'),
   add column birth_place public.short_text;
 
 comment on table public.person_birthday is 'Birthday: the day and month of birth, and the time and place.';

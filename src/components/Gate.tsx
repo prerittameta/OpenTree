@@ -128,7 +128,7 @@ export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeL
       <p className="hint">Invited by a relative? Sign in first, then enter your code.</p>
       <p className="hint">Only people who are already in a family tree here, or who start one, see anything after signing in.</p>
       <p className="hint">
-        <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a>
+        <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a>
       </p>
     </Gate>
   );

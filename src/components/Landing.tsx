@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import type { Theme } from '../lib/theme';
+import { t, useLanguage } from '../lib/i18n';
 import type { SignIn } from '../lib/signin';
+import { THEME_SETTINGS, type ThemeSetting } from '../lib/theme';
 import { BrandMark } from './Icon';
+import { LangSwitch } from './LangSwitch';
 import { SignInScreen } from './Gate';
 
 type SignState = Parameters<typeof SignInScreen>[0]['state'];
@@ -10,9 +12,9 @@ interface LandingProps {
   state: SignState;
   signIn: SignIn;
   onPracticeLink?: (email: string) => Promise<void>;
-  /** The theme on screen, so the landing can offer the other one. */
-  appearance: Theme;
-  onTheme(theme: Theme): void;
+  /** The theme chosen on this browser, including Match the device. */
+  theme: ThemeSetting;
+  onTheme(theme: ThemeSetting): void;
   /** Opens the sign-in dialog on first paint. Tests use this; the page itself starts closed. */
   signInOpen?: boolean;
 }
@@ -21,9 +23,20 @@ interface LandingProps {
  * The page at `/` before anyone has signed in. The family drawn here is invented
  * sample people. It is not a visitor's tree and it never asks the server for one.
  */
-export function Landing({ state, signIn, onPracticeLink, appearance, onTheme, signInOpen = false }: LandingProps) {
+export function Landing({ state, signIn, onPracticeLink, theme, onTheme, signInOpen = false }: LandingProps) {
+  const { lang } = useLanguage();
   const [open, setOpen] = useState(signInOpen);
+  const [menu, setMenu] = useState(false);
   const showSignIn = () => setOpen(true);
+  const themeButtons = (
+    <div className="segmented is-fitted" role="group" aria-label={t(lang, 'theme')}>
+      {THEME_SETTINGS.map((setting) => (
+        <button key={setting} type="button" aria-pressed={theme === setting} onClick={() => onTheme(setting)}>
+          {t(lang, setting === 'device' ? 'match' : setting)}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="landing">
@@ -32,26 +45,38 @@ export function Landing({ state, signIn, onPracticeLink, appearance, onTheme, si
           <BrandMark size={28} />
           <span className="brand-name">Open Tree</span>
         </a>
-        <button type="button" className="bar-button" onClick={() => onTheme(appearance === 'dark' ? 'light' : 'dark')}>
-          {appearance === 'dark' ? 'Light' : 'Dark'}
-        </button>
+        <div className="landing-wide">
+          <LangSwitch />
+          {themeButtons}
+        </div>
+        <div className="landing-narrow">
+          <button type="button" className="icon-button" aria-label={t(lang, 'accountAndTheme')} aria-expanded={menu} onClick={() => setMenu((on) => !on)}>
+            <span aria-hidden="true">हि</span>
+          </button>
+          {menu && (
+            <div className="grove-menu-sheet">
+              <LangSwitch />
+              {themeButtons}
+            </div>
+          )}
+        </div>
         <button type="button" className="bar-button is-accent" onClick={showSignIn}>
-          Sign in
+          {t(lang, 'signIn')}
         </button>
       </header>
       <main className="landing-main">
         <section className="landing-hero">
           <div className="landing-copy">
-            <p className="landing-tag">अपना परिवार, अपनी शर्तों पर / Your family, on your terms</p>
-            <h1>A family tree that knows the names you use.</h1>
-            <p className="landing-lede">Open Tree is for Indian families. It remembers how everyone is related, and lets each person decide who sees their details.</p>
+            <p className="landing-tag">{t(lang, 'landingTag')}</p>
+            <h1>{t(lang, 'landingTitle')}</h1>
+            <p className="landing-lede">{t(lang, 'landingLede')}</p>
             <ul className="landing-more">
-              <li>मामा से भतीजे तक / From maternal uncle to nephew, named both ways.</li>
-              <li>जो बीत गए, उनकी माला / A marigold garland for those who have passed.</li>
+              <li>{t(lang, 'landingUncle')}</li>
+              <li>{t(lang, 'landingGarland')}</li>
             </ul>
             <p className="landing-cta">
               <button type="button" className="bar-button is-accent" onClick={showSignIn}>
-                Sign in
+                {t(lang, 'signIn')}
               </button>
             </p>
           </div>
@@ -61,37 +86,37 @@ export function Landing({ state, signIn, onPracticeLink, appearance, onTheme, si
           <article>
             <PointIcon kind="ledger" />
             <div>
-              <h2>For Indian families</h2>
-              <p>Gotra, kul, and the relation in Hindi and English on one line, the way the family says it. A marigold garland marks relatives who have passed away.</p>
+              <h2>{t(lang, 'forIndian')}</h2>
+              <p>{t(lang, 'forIndianBody')}</p>
             </div>
           </article>
           <article>
             <PointIcon kind="lock" />
             <div>
-              <h2>Privacy you control</h2>
-              <p>Each group of details has its own audience. The server sends a browser only what that person may see.</p>
+              <h2>{t(lang, 'privacyTitle')}</h2>
+              <p>{t(lang, 'privacyBody')}</p>
             </div>
           </article>
           <article>
             <PointIcon kind="link" />
             <div>
-              <h2>Families that link</h2>
-              <p>Two families can meet at a marriage. Each side keeps its own permissions.</p>
+              <h2>{t(lang, 'linkTitle')}</h2>
+              <p>{t(lang, 'linkBody')}</p>
             </div>
           </article>
           <article>
             <PointIcon kind="book" />
             <div>
-              <h2>Open source</h2>
-              <p>Free to use, with no advertising. You can read the code or run your own copy.</p>
+              <h2>{t(lang, 'openTitle')}</h2>
+              <p>{t(lang, 'openBody')}</p>
             </div>
           </article>
         </section>
       </main>
       <footer className="landing-foot">
-        <a href="/about/">About</a>
-        <a href="/privacy/">Privacy</a>
-        <a href="/terms/">Terms</a>
+        <a href="/about/">{t(lang, 'about')}</a>
+        <a href="/privacy/">{t(lang, 'privacyLink')}</a>
+        <a href="/terms/">{t(lang, 'terms')}</a>
         <a href="https://github.com/prerittameta/OpenTree">GitHub</a>
       </footer>
       {open && (
@@ -135,9 +160,12 @@ function Knot({ x, y }: { x: number; y: number }) {
  * Nothing here is loaded from a signed-in tree.
  */
 function SampleFamily() {
+  const { lang } = useLanguage();
+  const wife = t(lang, 'wife');
+  const label = t(lang, 'sampleLabel');
   return (
     <div className="landing-draw">
-      <svg className="landing-tree is-wide" viewBox="0 0 860 470" role="img" aria-label="A drawn Sharma and Mishra family of three generations">
+      <svg className="landing-tree is-wide" viewBox="0 0 860 470" role="img" aria-label={label}>
         {/*
           Spine x=280. Each knot is the midpoint of its spouse line. The wife label
           sits just above that line, beside the knot, clear of the drop to Kabir.
@@ -171,7 +199,7 @@ function SampleFamily() {
         <Person x={395} y={312} r={14} initial="इ" name="Ishita" tone="teal" wait={2} />
         <Knot x={280} y={312} />
         <text className="sample-rel" x={296} y={305} textAnchor="start" dominantBaseline="middle">
-          पत्नी / Wife
+          {wife}
         </text>
         <Person x={500} y={312} r={14} initial="रो" name="Rohit" tone="gold" wait={2} />
         <Person x={590} y={312} r={14} initial="प्रि" name="Priya" tone="peacock" wait={2} />
@@ -187,7 +215,7 @@ function SampleFamily() {
         </svg>
       </svg>
       {/* Same people, stacked so a phone column stays full width and the names stay readable. */}
-      <svg className="landing-tree is-narrow" viewBox="0 0 360 1290" role="img" aria-label="A drawn Sharma and Mishra family of three generations">
+      <svg className="landing-tree is-narrow" viewBox="0 0 360 1290" role="img" aria-label={label}>
         <g className="landing-lines" fill="none">
           <path className="landing-branch" d="M136 44 H232" />
           <path className="landing-branch is-far" d="M134 176 H234" />
@@ -212,7 +240,7 @@ function SampleFamily() {
         <Person x={290} y={780} r={16} initial="इ" name="Ishita" tone="teal" wait={2} />
         <Knot x={180} y={780} />
         <text className="sample-rel" x={194} y={766} textAnchor="start" dominantBaseline="middle">
-          पत्नी / Wife
+          {wife}
         </text>
         <Person x={180} y={920} r={15} initial="क" name="Kabir" tone="gold" wait={3} />
         <Person x={100} y={1080} r={16} initial="दि" name="Dinesh" tone="gold" wait={1} />

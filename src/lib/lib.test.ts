@@ -111,10 +111,10 @@ describe('kinship names', () => {
   });
 
   it('writes the relation as one line, name then English word', () => {
-    expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'hi')).toBe('भाभी / Cousin’s wife');
-    expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'en')).toBe('Bhabhi / Cousin’s wife');
-    expect(shortLabel(kinshipBetween(g, 'arjun', 'arjun'), 'hi')).toBe('आप / You');
-    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'hi')).toBe('रिश्तेदार / Relative');
+    expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'hi')).toBe('भाभी');
+    expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'en')).toBe('Cousin’s wife');
+    expect(shortLabel(kinshipBetween(g, 'arjun', 'arjun'), 'hi')).toBe('आप');
+    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'hi')).toBe('रिश्तेदार');
     expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'en')).toBe('Relative');
   });
 

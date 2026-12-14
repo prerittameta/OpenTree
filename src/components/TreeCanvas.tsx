@@ -4,6 +4,7 @@ import { fullName, isDeceased, yearOf, type Graph } from '../lib/graph';
 import { shortLabel, type Kinship } from '../lib/kinship';
 import { AVATAR, AVATAR_CY, CARD_H, CARD_W, type Layout } from '../lib/layout';
 import { canSee } from '../lib/privacy';
+import { t } from '../lib/i18n';
 import { familyTextColor, ringColors } from '../lib/theme';
 import { Avatar } from './Avatar';
 
@@ -294,14 +295,13 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
               )}
               {c.kind === 'parted' && <circle className="knot-open" cx={c.knot.x} cy={c.knot.y} r="5.5" />}
               {c.kind === 'parted' && (
-                <text className="link-note" x={(c.from.x + c.to.x) / 2} y={c.from.y - 24} textAnchor="middle">
-                  <tspan x={(c.from.x + c.to.x) / 2}>अब साथ नहीं /</tspan>
-                  <tspan x={(c.from.x + c.to.x) / 2} dy="13">No longer together</tspan>
+                <text className="link-note" x={(c.from.x + c.to.x) / 2} y={c.from.y - 10} textAnchor="middle">
+                  {t(lang, 'noLonger')}
                 </text>
               )}
               {c.kind === 'partner' && (
                 <text className="link-note" x={(c.from.x + c.to.x) / 2} y={c.from.y - 10} textAnchor="middle">
-                  साथी / Partner
+                  {t(lang, 'partner')}
                 </text>
               )}
             </g>
@@ -356,7 +356,7 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
               type="button"
               className={classes}
               style={{ transform: `translate(${pos.x}px, ${pos.y}px)`, width: CARD_W, height: CARD_H }}
-              aria-label={visible ? `${fullName(p)}${k?.en ? `, ${k.en}` : ''}` : 'Private profile'}
+              aria-label={visible ? `${fullName(p)}${relation ? `, ${relation}` : ''}` : t(lang, 'privateProfile')}
               onClick={() => {
                 if (!dragged.current) onPick(p.id);
               }}

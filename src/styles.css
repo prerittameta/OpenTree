@@ -549,6 +549,37 @@ button {
   display: none;
 }
 
+.lang-in-bar .lang-switch {
+  height: 44px;
+  background: var(--bar-bg);
+  border: 1px solid var(--bar-border);
+}
+
+.lang-switch button {
+  white-space: nowrap;
+}
+
+.landing-wide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.landing-narrow {
+  display: none;
+  position: relative;
+}
+
+.gate-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+.lang-in-menu {
+  display: none;
+}
+
 .icon-button {
   display: inline-grid;
   place-items: center;
@@ -1843,6 +1874,22 @@ a.button {
 
   .narrow-only {
     display: inline;
+  }
+
+  .lang-in-bar {
+    display: none;
+  }
+
+  .lang-in-menu {
+    display: block;
+  }
+
+  .landing-wide {
+    display: none;
+  }
+
+  .landing-narrow {
+    display: block;
   }
 
   .topbar {

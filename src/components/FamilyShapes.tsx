@@ -4,6 +4,7 @@ import { Refusal } from '../lib/backend';
 import { fullName, type Graph } from '../lib/graph';
 import { canSee } from '../lib/privacy';
 import { explain } from '../lib/remote';
+import { useLanguage } from '../lib/i18n';
 import type { Person, TreeData } from '../types';
 
 /** Names the database returned for people who were asked about this profile. */
@@ -41,6 +42,7 @@ const HOW = [
  * The server decides who may. A refusal is shown in its own words.
  */
 export function FamilyShapes({ data, graph, viewerId, person, editable, nameOf, store, onChanged }: Props) {
+  const { lang } = useLanguage();
   const unions = data.unions.filter((u) => u.a === person.id || u.b === person.id);
   const children = graph.children.get(person.id) ?? [];
   const viewerIsParent = person.id === viewerId;
@@ -165,7 +167,7 @@ export function FamilyShapes({ data, graph, viewerId, person, editable, nameOf, 
                   <span>
                     <b>{nameOf(id)}</b>
                     <small>
-                      {hindi} / {word}
+                      {lang === 'hi' ? hindi : word}
                     </small>
                   </span>
                 </li>

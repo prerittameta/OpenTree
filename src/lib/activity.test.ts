@@ -6,7 +6,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { openDb, type Db } from '../db/harness';
 import { call } from '../db/helpers';
 import { asAccount } from '../dev/sqlStore';
-import { FILTERS, LAST_CHANGE_LABEL, NO_CHANGES, activityWords, filterOf, groupLabel, lastChange, lastChangeLine, loadActivity } from './activity';
+import { FILTERS, activityWords, filterOf, groupLabel, lastChange, lastChangeLine, loadActivity } from './activity';
+import { t } from './i18n';
 import { namesIn } from './family';
 import { buildGraph } from './graph';
 import { loadTree, savePerson } from './remote';
@@ -35,8 +36,8 @@ describe('the home screen reads what the server allows', () => {
       const home = await homeOf('arjun');
       expect(home.changes).toEqual([]);
       expect(lastChange(home.changes)).toBeNull();
-      expect(lastChangeLine(null, home.data, home.who)).toEqual({ heading: LAST_CHANGE_LABEL, text: NO_CHANGES });
-      expect(LAST_CHANGE_LABEL).toBe('अंतिम बदलाव / Last change');
+      expect(lastChangeLine(null, home.data, home.who)).toEqual({ heading: 'Last change', text: 'No changes recorded yet' });
+      expect(lastChangeLine(null, home.data, home.who, 'hi')).toEqual({ heading: 'अंतिम बदलाव', text: 'अभी कोई बदलाव दर्ज नहीं' });
     });
   });
 
@@ -56,7 +57,7 @@ describe('the home screen reads what the server allows', () => {
       expect(aditi.changes.map((c) => c.group)).toEqual(['about']);
 
       const line = lastChangeLine(lastChange(aditi.changes), aditi.data, aditi.who);
-      expect(line).toEqual({ heading: 'अंतिम बदलाव / Last change, by Mahesh Sharma', text: 'Mahesh Sharma changed their about.' });
+      expect(line).toEqual({ heading: 'Last change, by Mahesh Sharma', text: 'Mahesh Sharma changed their about.' });
       for (const home of [kamla, aditi]) {
         const everything = JSON.stringify([home.changes, ...home.changes.map((c) => activityWords(c, home.data, home.who))]);
         expect(everything).not.toMatch(/98765|Meerut/);
@@ -83,9 +84,13 @@ describe('the home screen reads what the server allows', () => {
       ]);
       const ids = FILTERS.map((f) => f.id);
       for (const c of home.changes) expect(ids).toContain(filterOf(c.kind));
-      // Every filter is worded in Hindi and then English on one line.
-      for (const f of FILTERS) expect(f.label).toMatch(/^[ऀ-ॿ ]+ \/ [A-Za-z ]+$/);
-      expect(groupLabel('contact')).toBe('संपर्क / Contact and social');
+      for (const f of FILTERS) {
+        expect(t('hi', f.key).trim()).not.toBe('');
+        expect(t('en', f.key).trim()).not.toBe('');
+        expect(t('hi', f.key)).not.toContain(' / ');
+      }
+      expect(groupLabel('contact')).toBe('Contact and social');
+      expect(groupLabel('contact', 'hi')).toBe('संपर्क');
     });
   });
 

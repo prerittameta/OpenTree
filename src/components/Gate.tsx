@@ -17,7 +17,9 @@ import {
 } from '../lib/family';
 import { explain, myPersonId, startFamily, applyGoogleDetails } from '../lib/remote';
 import { RESEND_AFTER, type SignInState } from '../lib/signin';
+import { t, useLanguage } from '../lib/i18n';
 import { BrandMark, GoogleMark, Icon } from './Icon';
+import { LangSwitch } from './LangSwitch';
 import { Link } from './Link';
 import { useAction } from './useAction';
 import { useGooglePhoto } from './useGooglePhoto';
@@ -31,11 +33,15 @@ export interface Presentation {
 
 /** The page shown before the tree: one sheet of the family ledger on the plain canvas. */
 function Gate({ children, presentation = 'page', onClose }: { children: ReactNode } & Presentation) {
+  const { lang } = useLanguage();
   const sheetRef = useRef<HTMLDivElement>(null);
   const sheet = (
-    <div ref={sheetRef} tabIndex={presentation === 'dialog' ? -1 : undefined} className={`gate-page${presentation === 'dialog' ? ' is-dialog' : ''}`} role={presentation === 'dialog' ? 'dialog' : undefined} aria-modal={presentation === 'dialog' ? true : undefined} aria-label={presentation === 'dialog' ? 'Sign in' : undefined}>
+    <div ref={sheetRef} tabIndex={presentation === 'dialog' ? -1 : undefined} className={`gate-page${presentation === 'dialog' ? ' is-dialog' : ''}`} role={presentation === 'dialog' ? 'dialog' : undefined} aria-modal={presentation === 'dialog' ? true : undefined} aria-label={presentation === 'dialog' ? t(lang, 'signIn') : undefined}>
+      <div className="gate-tools">
+        <LangSwitch />
+      </div>
       {presentation === 'dialog' && onClose && (
-        <button type="button" className="icon-button gate-close" onClick={onClose} aria-label="Close">
+        <button type="button" className="icon-button gate-close" onClick={onClose} aria-label={t(lang, 'close')}>
           <Icon name="close" />
         </button>
       )}
@@ -69,10 +75,11 @@ function Gate({ children, presentation = 'page', onClose }: { children: ReactNod
 
 /** An address that opens nothing for this viewer. It says the same for an id that is not theirs to see and an id that does not exist, and never repeats the address. */
 export function NotAvailable({ what, home, homeLabel }: { what: 'tree' | 'page'; home: string; homeLabel: string }) {
+  const { lang } = useLanguage();
   return (
     <Gate>
-      <h1>This {what} is not available</h1>
-      <p>It may not exist, or it may not be one you can open.</p>
+      <h1>{t(lang, what === 'tree' ? 'treeUnavailable' : 'pageUnavailable')}</h1>
+      <p>{t(lang, 'unavailableBody')}</p>
       <Link className="button is-primary gate-main" to={home}>
         {homeLabel}
       </Link>
@@ -114,6 +121,7 @@ interface SignInProps extends Presentation {
 }
 
 export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeLink, presentation, onClose }: SignInProps) {
+  const { lang } = useLanguage();
   const [email, setEmail] = useState('');
 
   if (state.step === 'sent') return <CheckEmail state={state} onSend={onSend} onGoogle={onGoogle} onStartOver={onStartOver} onPracticeLink={onPracticeLink} presentation={presentation} onClose={onClose} />;
@@ -129,11 +137,11 @@ export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeL
 
   return (
     <Gate presentation={presentation} onClose={onClose}>
-      <h1>Sign in to your family tree</h1>
-      <p>Use your Google account, or get a link by email. There is no password to remember.</p>
+      <h1>{t(lang, 'signInTitle')}</h1>
+      <p>{t(lang, 'signInLede')}</p>
       <button type="button" className="button gate-main gate-google" disabled={sending || leaving} onClick={onGoogle}>
         <GoogleMark size={20} />
-        {leaving ? 'Opening Google…' : 'Continue with Google'}
+        {leaving ? t(lang, 'openingGoogle') : t(lang, 'continueGoogle')}
       </button>
       {problem && googleProblem && (
         <p className="error" role="alert">
@@ -141,11 +149,11 @@ export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeL
         </p>
       )}
       <p className="gate-or" aria-hidden="true">
-        <span>or</span>
+        <span>{t(lang, 'or')}</span>
       </p>
       <form onSubmit={submit} noValidate>
         <label className="field">
-          <span>Email</span>
+          <span>{t(lang, 'email')}</span>
           <input
             type="email"
             name="email"
@@ -159,18 +167,18 @@ export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeL
             onChange={(e) => setEmail(e.target.value)}
           />
         </label>
-        <p className="hint">We will send you a link. Open the link in this browser to sign in.</p>
+        <p className="hint">{t(lang, 'sendHint')}</p>
         {problem && !googleProblem && (
           <p className="error" role="alert">
             {problem}
           </p>
         )}
         <button type="submit" className="button gate-main" disabled={sending || leaving}>
-          {sending ? 'Sending…' : 'Send me a link'}
+          {sending ? t(lang, 'sending') : t(lang, 'sendLink')}
         </button>
       </form>
-      <p className="hint">Invited by a relative? Sign in first, then enter your code.</p>
-      <p className="hint">Only people who are already in a family tree here, or who start one, see anything after signing in.</p>
+      <p className="hint">{t(lang, 'invitedHint')}</p>
+      <p className="hint">{t(lang, 'onlyPeople')}</p>
       <p className="hint">
         <a href="/about/">About</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a>
       </p>

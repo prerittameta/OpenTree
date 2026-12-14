@@ -3,9 +3,10 @@
  * already sent. A family the viewer does not belong to, and that is not linked
  * to one they do belong to, is left out. Nothing this file shows is fetched again.
  */
-import type { Family, Person, TreeData } from '../types';
+import type { Family, Lang, Person, TreeData } from '../types';
 import type { Graph } from './graph';
 import { kinshipFrom, shortLabel } from './kinship';
+import { t } from './i18n';
 import { canSee } from './privacy';
 
 export type GroveRole = 'Admin' | 'Member' | 'Linked';
@@ -75,9 +76,14 @@ export function groveShape(data: TreeData, familyId: string): GroveShape {
 }
 
 const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+const COUNT_HI = ['कोई', 'एक', 'दो', 'तीन', 'चार', 'पाँच', 'छह', 'सात', 'आठ', 'नौ', 'दस', 'ग्यारह', 'बारह'];
 
 /** "Four trees, still growing". The count is how many groves this person can see. */
-export function treesHeading(count: number): string {
+export function treesHeading(count: number, lang: Lang = 'en'): string {
+  if (lang === 'hi') {
+    const word = COUNT_HI[count] ?? String(count);
+    return `${word} वृक्ष, अब भी बढ़ ${count === 1 ? 'रहा है' : 'रहे हैं'}`;
+  }
   const word = COUNT[count] ?? String(count);
   return `${word} ${count === 1 ? 'tree' : 'trees'}, still growing`;
 }
@@ -106,49 +112,63 @@ function shownName(data: TreeData, graph: Graph, person: Person | undefined): st
   return name || null;
 }
 
-function placeLine(data: TreeData, graph: Graph, familyId: string): string {
+function placeLine(data: TreeData, graph: Graph, familyId: string, lang: Lang): string {
   const me = graph.byId.get(data.meId);
-  if (!me) return 'No parent or partner of yours is in this tree';
+  const none = t(lang, 'noParent');
+  if (!me) return none;
   const kin = kinshipFrom(graph, data.meId);
   const inFamily = (id: string) => graph.byId.get(id)?.families.includes(familyId) ?? false;
+  const self = t(lang, 'you');
 
   const phrase = (id: string, unnamed: string): string | null => {
     const person = graph.byId.get(id);
     const name = shownName(data, graph, person);
     if (!name) return unnamed;
-    const label = shortLabel(kin.get(id), 'hi');
-    return label && label !== 'आप / You' ? `${name}, ${label}` : name;
+    const label = shortLabel(kin.get(id), lang);
+    return label && label !== self ? `${name}, ${label}` : name;
   };
 
   const bits: string[] = [];
   const parents = me.parents.filter(inFamily);
   const namedParents = parents.map((id) => phrase(id, '')).filter(Boolean);
   const hiddenParents = parents.length - namedParents.length;
-  if (namedParents.length) bits.push(namedParents.length === 1 ? `Parent: ${namedParents[0]}` : `Parents: ${namedParents.join(' and ')}`);
-  if (hiddenParents === 1) bits.push('A parent is in this tree, and their name is not shown');
-  if (hiddenParents > 1) bits.push('Parents are in this tree, and their names are not shown');
+  if (lang === 'hi') {
+    if (namedParents.length) bits.push(namedParents.length === 1 ? `माता या पिता: ${namedParents[0]}` : `माता-पिता: ${namedParents.join(' और ')}`);
+    if (hiddenParents === 1) bits.push('एक माता या पिता इस वृक्ष में हैं, उनका नाम नहीं दिखाया गया');
+    if (hiddenParents > 1) bits.push('माता-पिता इस वृक्ष में हैं, उनके नाम नहीं दिखाए गए');
+  } else {
+    if (namedParents.length) bits.push(namedParents.length === 1 ? `Parent: ${namedParents[0]}` : `Parents: ${namedParents.join(' and ')}`);
+    if (hiddenParents === 1) bits.push('A parent is in this tree, and their name is not shown');
+    if (hiddenParents > 1) bits.push('Parents are in this tree, and their names are not shown');
+  }
 
   const partners = (graph.partners.get(data.meId) ?? []).filter(inFamily);
   const namedPartners = partners.map((id) => phrase(id, '')).filter(Boolean);
   const hiddenPartners = partners.length - namedPartners.length;
-  if (namedPartners.length) bits.push(namedPartners.length === 1 ? `Partner: ${namedPartners[0]}` : `Partners: ${namedPartners.join(' and ')}`);
-  if (hiddenPartners > 0) bits.push(hiddenPartners === 1 ? 'A partner is in this tree, and their name is not shown' : 'Partners are in this tree, and their names are not shown');
+  if (lang === 'hi') {
+    if (namedPartners.length) bits.push(namedPartners.length === 1 ? `साथी: ${namedPartners[0]}` : `साथी: ${namedPartners.join(' और ')}`);
+    if (hiddenPartners > 0) bits.push(hiddenPartners === 1 ? 'एक साथी इस वृक्ष में हैं, उनका नाम नहीं दिखाया गया' : 'साथी इस वृक्ष में हैं, उनके नाम नहीं दिखाए गए');
+  } else {
+    if (namedPartners.length) bits.push(namedPartners.length === 1 ? `Partner: ${namedPartners[0]}` : `Partners: ${namedPartners.join(' and ')}`);
+    if (hiddenPartners > 0) bits.push(hiddenPartners === 1 ? 'A partner is in this tree, and their name is not shown' : 'Partners are in this tree, and their names are not shown');
+  }
 
-  return bits.join('. ') || 'No parent or partner of yours is in this tree';
+  return bits.join('. ') || none;
 }
 
-function adminLine(data: TreeData, graph: Graph, family: Family): { admins: string[] | null; adminsLabel: string } {
+function adminLine(data: TreeData, graph: Graph, family: Family, lang: Lang): { admins: string[] | null; adminsLabel: string } {
+  const you = t(lang, 'you');
   const names: string[] = [];
   for (const id of family.admins) {
     if (id === data.meId) {
-      names.push('You');
+      names.push(you);
       continue;
     }
     const name = shownName(data, graph, graph.byId.get(id));
     if (name) names.push(name);
   }
-  names.sort((a, b) => (a === 'You' ? -1 : b === 'You' ? 1 : a.localeCompare(b)));
-  return { admins: names, adminsLabel: names.join(', ') || 'None you can see' };
+  names.sort((a, b) => (a === you ? -1 : b === you ? 1 : a.localeCompare(b)));
+  return { admins: names, adminsLabel: names.join(', ') || t(lang, 'noneYouCanSee') };
 }
 
 /**
@@ -172,7 +192,7 @@ export function visibleFamilyIds(data: TreeData, graph: Graph): Set<string> {
  * one of those. Order is admins' own trees, then other trees they belong to, then
  * linked ones, and by name inside each.
  */
-export function groveCards(data: TreeData, graph: Graph): GroveCard[] {
+export function groveCards(data: TreeData, graph: Graph, lang: Lang = 'en'): GroveCard[] {
   const me = graph.byId.get(data.meId);
   if (!me) return [];
   const mine = new Set(me.families);
@@ -182,8 +202,10 @@ export function groveCards(data: TreeData, graph: Graph): GroveCard[] {
   const cards = visible.map((family) => {
     const role = roleOf(family, data.meId, mine);
     const size = data.people.filter((p) => p.families.includes(family.id)).length;
-    const admins = role === 'Linked' ? { admins: null, adminsLabel: 'not shown' } : adminLine(data, graph, family);
+    const admins = role === 'Linked' ? { admins: null, adminsLabel: t(lang, 'notShown') } : adminLine(data, graph, family, lang);
     const via = linkedThrough(data, family.id, mine);
+    const people = lang === 'hi' ? (size === 1 ? 'व्यक्ति' : 'लोग') : size === 1 ? 'person' : 'people';
+    const sizeLabel = lang === 'hi' ? `${size} ${people} जिन्हें आप देख सकते हैं` : `${size} ${people} you can see`;
     return {
       familyId: family.id,
       name: family.name,
@@ -191,11 +213,11 @@ export function groveCards(data: TreeData, graph: Graph): GroveCard[] {
       color: family.color,
       role,
       size,
-      sizeLabel: `${size} ${size === 1 ? 'person' : 'people'} you can see`,
+      sizeLabel,
       admins: admins.admins,
       adminsLabel: admins.adminsLabel,
-      place: placeLine(data, graph, family.id),
-      joined: role === 'Linked' ? `Linked with ${via.join(' and ')}` : 'You belong here',
+      place: placeLine(data, graph, family.id, lang),
+      joined: role === 'Linked' ? (lang === 'hi' ? `${via.join(' और ')} से जुड़ा` : `Linked with ${via.join(' and ')}`) : t(lang, 'youBelong'),
       shape: groveShape(data, family.id),
     };
   });

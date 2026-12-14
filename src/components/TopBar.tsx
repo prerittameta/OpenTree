@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Lang, Person, TreeData } from '../types';
+import type { Person, TreeData } from '../types';
 import type { Account } from '../lib/backend';
 import { fullName, type Graph } from '../lib/graph';
 import { canSee } from '../lib/privacy';
-import { THEME_LABEL, THEME_SETTINGS, ringColors, type ThemeSetting } from '../lib/theme';
+import { t, useLanguage } from '../lib/i18n';
+import { THEME_SETTINGS, ringColors, type ThemeSetting } from '../lib/theme';
+import { LangSwitch } from './LangSwitch';
 import { Avatar } from './Avatar';
 import { BrandMark, Icon } from './Icon';
 import type { ManageTab } from './Manage';
@@ -12,7 +14,6 @@ interface Props {
   data: TreeData;
   graph: Graph;
   viewerId: string;
-  lang: Lang;
   theme: ThemeSetting;
   comparing: boolean;
   /** Who is signed in. */
@@ -20,7 +21,6 @@ interface Props {
   onSelect(id: string): void;
   onViewAs(id: string): void;
   onCompare(): void;
-  onLang(lang: Lang): void;
   onTheme(theme: ThemeSetting): void;
   onExport(): void;
   onSignOut(): void;
@@ -74,7 +74,8 @@ function Popover({ label, button, className, badge, children }: { label: string;
 }
 
 export function TopBar(props: Props) {
-  const { data, graph, viewerId, lang } = props;
+  const { data, graph, viewerId } = props;
+  const { lang } = useLanguage();
   const [query, setQuery] = useState('');
   const [whoQuery, setWhoQuery] = useState('');
 
@@ -98,7 +99,7 @@ export function TopBar(props: Props) {
       <div className="brand">
         {props.onBack && (
           <button type="button" className="bar-button is-small" onClick={props.onBack}>
-            All trees
+            {t(lang, 'allTrees')}
           </button>
         )}
         <BrandMark size={26} />
@@ -114,7 +115,7 @@ export function TopBar(props: Props) {
         }}
       >
         <Icon name="search" />
-        <input type="search" value={query} placeholder="Find a relative" aria-label="Find a relative" onChange={(e) => setQuery(e.target.value)} />
+        <input type="search" value={query} placeholder={t(lang, 'findRelative')} aria-label={t(lang, 'findRelative')} onChange={(e) => setQuery(e.target.value)} />
         {query.trim() && (
           <ul className="search-results">
             {found.map((p) => (
@@ -128,15 +129,15 @@ export function TopBar(props: Props) {
                 </button>
               </li>
             ))}
-            {!found.length && <li className="search-empty">Nobody by that name in this tree.</li>}
+            {!found.length && <li className="search-empty">{t(lang, 'nobodyByName')}</li>}
           </ul>
         )}
       </form>
 
       <button type="button" className={`bar-button is-accent${props.comparing ? ' is-on' : ''}`} onClick={props.onCompare}>
         <Icon name="relation" />
-        <span className="wide-only">How are two people related?</span>
-        <span className="narrow-only">Related?</span>
+        <span className="wide-only">{t(lang, 'howRelated')}</span>
+        <span className="narrow-only">{t(lang, 'relatedShort')}</span>
       </button>
 
       <Popover
@@ -145,16 +146,16 @@ export function TopBar(props: Props) {
         button={
           <>
             <Avatar person={viewer} size={26} colors={colorsOf(viewer)} />
-            <span className="wide-only">{viewerId === data.meId ? 'You' : viewer.given}</span>
+            <span className="wide-only">{viewerId === data.meId ? t(lang, 'you') : viewer.given}</span>
             <Icon name="down" size={15} />
           </>
         }
       >
         {(close) => (
           <>
-            <p className="sheet-title">See the tree as</p>
-            <p className="sheet-note">Each relative sees only what others have shared with them. Pick someone for a preview of what they would see. It is worked out here, from the part of the tree that you can see.</p>
-            <input className="sheet-search" type="search" value={whoQuery} placeholder="Type a name" aria-label="Filter people" onChange={(e) => setWhoQuery(e.target.value)} />
+            <p className="sheet-title">{t(lang, 'seeTreeAs')}</p>
+            <p className="sheet-note">{t(lang, 'seeTreeNote')}</p>
+            <input className="sheet-search" type="search" value={whoQuery} placeholder={t(lang, 'typeName')} aria-label={t(lang, 'filterPeople')} onChange={(e) => setWhoQuery(e.target.value)} />
             <ul className="sheet-list">
               {data.people
                 .filter((p) => canSee(data, graph, data.meId, p, 'identity') && (!whoQuery.trim() || matches(p, whoQuery)))
@@ -173,7 +174,7 @@ export function TopBar(props: Props) {
                       <Avatar person={p} size={30} colors={colorsOf(p)} />
                       <span>
                         {fullName(p)}
-                        <small>{[p.id === data.meId && 'You', roleOf(p)].filter(Boolean).join(', ')}</small>
+                        <small>{[p.id === data.meId && t(lang, 'you'), roleOf(p)].filter(Boolean).join(', ')}</small>
                       </span>
                     </button>
                   </li>
@@ -183,92 +184,91 @@ export function TopBar(props: Props) {
         )}
       </Popover>
 
+      <div className="lang-in-bar">
+        <LangSwitch />
+      </div>
+
       <Popover
-        label={props.waiting > 0 ? `More. ${props.waiting} ${props.waiting === 1 ? 'request is' : 'requests are'} waiting for you` : 'More'}
+        label={props.waiting > 0 ? `${t(lang, 'more')}. ${props.waiting}` : t(lang, 'more')}
         className="pop-menu"
         badge={props.waiting > 0}
         button={<Icon name="more" />}
       >
         {(close) => (
           <>
-            <p className="sheet-title">Family</p>
+            <p className="sheet-title">{t(lang, 'family')}</p>
             <ul className="sheet-list">
               <li>
                 <button type="button" onClick={() => { props.onManage('requests'); close(); }}>
                   <span>
-                    Requests
+                    {t(lang, 'requests')}
                     {props.waiting > 0 && <span className="count">{props.waiting}</span>}
-                    <small>{props.waiting > 0 ? 'Waiting for your answer' : 'Ones you answer and ones you sent'}</small>
+                    <small>{props.waiting > 0 ? t(lang, 'waitingAnswer') : t(lang, 'requestsNote')}</small>
                   </span>
                 </button>
               </li>
               <li>
                 <button type="button" onClick={() => { props.onManage('invitations'); close(); }}>
-                  Invitations
+                  {t(lang, 'invitations')}
                 </button>
               </li>
               {props.isAdmin && (
                 <li>
                   <button type="button" onClick={() => { props.onManage('admins'); close(); }}>
-                    Family admins
+                    {t(lang, 'familyAdmins')}
                   </button>
                 </li>
               )}
               <li>
                 <button type="button" onClick={() => { props.onManage('removed'); close(); }}>
-                  People you removed
+                  {t(lang, 'peopleRemoved')}
                 </button>
               </li>
             </ul>
-            <p className="sheet-title">Relation names</p>
-            <div className="segmented" role="group" aria-label="Relation names">
-              <button type="button" aria-pressed={lang === 'hi'} onClick={() => props.onLang('hi')}>
-                हिंदी
-              </button>
-              <button type="button" aria-pressed={lang === 'en'} onClick={() => props.onLang('en')}>
-                English letters
-              </button>
+            <div className="lang-in-menu">
+              <p className="sheet-title">{t(lang, 'language')}</p>
+              <LangSwitch />
             </div>
-            <p className="sheet-title">Theme</p>
-            <div className="segmented is-fitted" role="group" aria-label="Theme">
+            <p className="sheet-title">{t(lang, 'theme')}</p>
+            <div className="segmented is-fitted" role="group" aria-label={t(lang, 'theme')}>
               {THEME_SETTINGS.map((setting) => (
                 <button key={setting} type="button" aria-pressed={props.theme === setting} onClick={() => props.onTheme(setting)}>
-                  {THEME_LABEL[setting]}
+                  {t(lang, setting === 'device' ? 'match' : setting)}
                 </button>
               ))}
             </div>
-            <p className="sheet-title">Your tree</p>
+            <p className="sheet-title">{t(lang, 'yourTree')}</p>
             <ul className="sheet-list">
               <li>
                 <button type="button" onClick={() => { props.onExport(); close(); }}>
-                  Save a copy to this device
+                  {t(lang, 'saveCopy')}
                 </button>
               </li>
             </ul>
-            <p className="sheet-note">The copy holds the part of the tree you can see.</p>
+            <p className="sheet-note">{t(lang, 'copyNote')}</p>
             {props.kept && (
               <>
-                <p className="sheet-note">This browser still holds a tree from before signing in was needed. It stays here, readable by anyone who uses this browser, until you remove it.</p>
+                <p className="sheet-note">{t(lang, 'keptNote')}</p>
                 <ul className="sheet-list">
                   <li>
                     <button type="button" onClick={() => { props.kept?.onSave(); close(); }}>
-                      Save that tree to this device
+                      {t(lang, 'saveKept')}
                     </button>
                   </li>
                   <li>
                     <button type="button" onClick={() => { props.kept?.onRemove(); close(); }}>
-                      Remove that tree from this browser
+                      {t(lang, 'removeKept')}
                     </button>
                   </li>
                 </ul>
               </>
             )}
-            <p className="sheet-title">Your account</p>
-            <p className="sheet-note sheet-account">Signed in as {props.account.email}</p>
+            <p className="sheet-title">{t(lang, 'yourAccount')}</p>
+            <p className="sheet-note sheet-account">{lang === 'hi' ? `${props.account.email} से साइन इन` : `Signed in as ${props.account.email}`}</p>
             <ul className="sheet-list">
               <li>
                 <button type="button" onClick={() => { props.onSignOut(); close(); }}>
-                  Sign out
+                  {t(lang, 'signOut')}
                 </button>
               </li>
             </ul>

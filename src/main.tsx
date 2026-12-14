@@ -8,6 +8,7 @@ import './tokens.css';
 import './styles.css';
 import App from './App';
 import { connect } from './lib/connect';
+import { LanguageProvider } from './lib/i18n';
 
 const root = createRoot(document.getElementById('root')!);
 
@@ -20,7 +21,9 @@ if (framed) root.render(<p>Open Tree does not open inside another page. Open it 
 else void connect().then((backend) =>
   root.render(
     <StrictMode>
-      <App backend={backend} />
+      <LanguageProvider>
+        <App backend={backend} />
+      </LanguageProvider>
     </StrictMode>,
   ),
 );

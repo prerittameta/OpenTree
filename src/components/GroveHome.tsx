@@ -21,8 +21,6 @@ import {
 } from '../lib/family';
 import {
   FILTERS,
-  LAST_CHANGE_LABEL,
-  MORE_CHANGES,
   PAGE,
   activityWords,
   filterOf,
@@ -33,9 +31,11 @@ import {
   type ThreadFilter,
 } from '../lib/activity';
 import { buildGraph } from '../lib/graph';
-import { groveCards, treesHeading, type GroveShape } from '../lib/groves';
-import { THEME_LABEL, THEME_SETTINGS, type ThemeSetting } from '../lib/theme';
+import { groveCards, treesHeading, type GroveRole, type GroveShape } from '../lib/groves';
+import { t, useLanguage, type CopyKey } from '../lib/i18n';
+import { THEME_SETTINGS, type ThemeSetting } from '../lib/theme';
 import { addressPath } from '../lib/address';
+import { LangSwitch } from './LangSwitch';
 import { BrandMark, Icon } from './Icon';
 import { Link } from './Link';
 import { useAction } from './useAction';
@@ -99,9 +99,12 @@ function GroveMark({ shape, color }: { shape: GroveShape; color: string }) {
   );
 }
 
+const ROLE_KEY: Record<GroveRole, CopyKey> = { Admin: 'roleAdmin', Member: 'roleMember', Linked: 'roleLinked' };
+
 export function GroveHome({ backend: store, account, data, theme, onTheme, onSignOut, onReload }: Props) {
+  const { lang } = useLanguage();
   const graph = useMemo(() => buildGraph(data), [data]);
-  const cards = useMemo(() => groveCards(data, graph), [data, graph]);
+  const cards = useMemo(() => groveCards(data, graph, lang), [data, graph, lang]);
   const who = useMemo(() => namesIn(data, graph), [data, graph]);
   const narrow = useMedia('(max-width: 760px)');
   const [pane, setPane] = useState<'trees' | 'desk'>('trees');
@@ -160,14 +163,14 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
   const events = useMemo(() => {
     const rows: Entry[] = [];
     for (const change of changes ?? []) {
-      const words = activityWords(change, data, who);
+      const words = activityWords(change, data, who, lang);
       rows.push({
         id: `change-${change.kind}-${change.subjectId}-${change.withId ?? ''}-${change.group ?? ''}-${change.at}`,
         filter: filterOf(change.kind),
         at: change.at,
         label: words.label,
         title: words.text,
-        body: words.by ? `By ${words.by}.` : '',
+        body: words.by ? (lang === 'hi' ? `${words.by} द्वारा।` : `By ${words.by}.`) : '',
         by: words.by,
         families: change.familyIds,
       });
@@ -182,8 +185,8 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
           id: `out-${request.id}`,
           filter: 'requests',
           at: request.createdAt,
-          title: sentRequestWords(request, who),
-          body: request.state === 'open' ? 'Still waiting for an answer.' : 'This request is no longer waiting.',
+          title: sentRequestWords(request, who, lang),
+          body: request.state === 'open' ? (lang === 'hi' ? 'अभी भी उत्तर की प्रतीक्षा।' : 'Still waiting for an answer.') : lang === 'hi' ? 'यह अनुरोध अब प्रतीक्षा में नहीं।' : 'This request is no longer waiting.',
         });
       }
       for (const invitation of desk.invitations) {
@@ -197,7 +200,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
       }
     }
     return rows.sort((a, b) => b.at - a.at);
-  }, [changes, desk, data, who]);
+  }, [changes, desk, data, who, lang]);
 
   const myFamilies = useMemo(() => {
     const seen = new Set((changes ?? []).flatMap((change) => change.familyIds));
@@ -209,7 +212,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
     if (familyChoice) return event.families?.includes(familyChoice) ?? false;
     return true;
   });
-  const last = lastChangeLine(changes ? lastChange(changes) : null, data, who);
+  const last = lastChangeLine(changes ? lastChange(changes) : null, data, who, lang);
 
   const showEarlier = async () => {
     const oldest = changes?.[changes.length - 1];
@@ -236,12 +239,12 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
   const trees = (
     <div className="grove-main">
       <section className="grove-hero">
-        <p className="grove-eyebrow">Living groves</p>
-        <h1>{treesHeading(cards.length)}</h1>
-        <p className="grove-lede">Tap a grove for your role, the people you can see, and the door in. A linked tree keeps its own permissions.</p>
+        <p className="grove-eyebrow">{t(lang, 'livingGroves')}</p>
+        <h1>{treesHeading(cards.length, lang)}</h1>
+        <p className="grove-lede">{t(lang, 'groveLede')}</p>
         <div className="grove-last" role="status" aria-live="polite">
-          <p className="grove-last-heading">{changes || changesError ? last.heading : LAST_CHANGE_LABEL}</p>
-          <p className="grove-last-text">{changesError ? changesError : changes ? last.text : 'Reading from the server…'}</p>
+          <p className="grove-last-heading">{changes || changesError ? last.heading : t(lang, 'lastChange')}</p>
+          <p className="grove-last-text">{changesError ? changesError : changes ? last.text : t(lang, 'reading')}</p>
           {changes && changes[0] && <p className="grove-when">{formatDay(changes[0].at)}</p>}
         </div>
       </section>
@@ -258,26 +261,26 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
                     {card.nativeName && <span className="grove-native">{card.nativeName}</span>}
                   </h2>
                   <span className="grove-meta">
-                    {card.role} · {card.sizeLabel}
+                    {t(lang, ROLE_KEY[card.role])} · {card.sizeLabel}
                   </span>
                 </span>
               </button>
               {open && (
                 <div className="grove-detail">
                   <dl>
-                    <dt>Role</dt>
-                    <dd>{card.role}</dd>
-                    <dt>Size</dt>
+                    <dt>{t(lang, 'role')}</dt>
+                    <dd>{t(lang, ROLE_KEY[card.role])}</dd>
+                    <dt>{t(lang, 'size')}</dt>
                     <dd>{card.sizeLabel}</dd>
-                    <dt>Admins</dt>
+                    <dt>{t(lang, 'admins')}</dt>
                     <dd>{card.adminsLabel}</dd>
-                    <dt>Your place</dt>
+                    <dt>{t(lang, 'yourPlace')}</dt>
                     <dd>{card.place}</dd>
-                    <dt>How it joined</dt>
+                    <dt>{t(lang, 'howJoined')}</dt>
                     <dd>{card.joined}</dd>
                   </dl>
                   <Link className="button is-primary" to={addressPath({ page: 'tree', id: card.familyId })}>
-                    Open {card.name}
+                    {lang === 'hi' ? `${card.name} खोलें` : `Open ${card.name}`}
                   </Link>
                 </div>
               )}
@@ -286,18 +289,18 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
         })}
       </section>
       <section className="grove-updates">
-        <p className="grove-eyebrow">हाल के बदलाव / Recent changes</p>
-        <div className="grove-filters" role="group" aria-label="Show">
+        <p className="grove-eyebrow">{t(lang, 'recentChanges')}</p>
+        <div className="grove-filters" role="group" aria-label={t(lang, 'show')}>
           {FILTERS.map((item) => (
             <button key={item.id} type="button" className="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>
-              {item.label}
+              {t(lang, item.key)}
             </button>
           ))}
         </div>
         {myFamilies.length > 1 && (
-          <div className="grove-filters" role="group" aria-label="Tree">
+          <div className="grove-filters" role="group" aria-label={t(lang, 'tree')}>
             <button type="button" className="button" aria-pressed={familyChoice === null} onClick={() => setFamilyFilter(null)}>
-              सभी वृक्ष / All trees
+              {t(lang, 'allTreesFilter')}
             </button>
             {myFamilies.map((family) => (
               <button key={family.id} type="button" className="button" aria-pressed={familyChoice === family.id} onClick={() => setFamilyFilter(family.id)}>
@@ -308,7 +311,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
         )}
         <div className="grove-thread">
           {shownEvents.length === 0 && (
-            <p className="hint">{changes && changes.length === 0 && filter === 'all' ? 'अभी कोई बदलाव दर्ज नहीं / No changes recorded yet' : 'Nothing here yet. Changes, requests and invitations will show with their dates.'}</p>
+            <p className="hint">{changes && changes.length === 0 && filter === 'all' ? t(lang, 'noChanges') : t(lang, 'nothingHere')}</p>
           )}
           {shownEvents.map((event) => (
             <article key={event.id} className="grove-event">
@@ -323,7 +326,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
         </div>
         {more && (
           <button type="button" className="button" disabled={earlier.busy} onClick={() => void earlier.run(showEarlier)}>
-            {MORE_CHANGES}
+            {t(lang, 'showMore')}
           </button>
         )}
         {earlier.error && (
@@ -337,14 +340,14 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
 
   const deskPane = (
     <aside className="grove-desk">
-      <h2>Your desk</h2>
-      <p className="grove-lede">Requests wait here until you answer. Invitations you made are listed without their codes.</p>
+      <h2>{t(lang, 'yourDesk')}</h2>
+      <p className="grove-lede">{t(lang, 'deskLede')}</p>
       {deskError && (
         <p className="error" role="alert">
           {deskError}
         </p>
       )}
-      {!desk && !deskError && <p className="hint">Reading from the server…</p>}
+      {!desk && !deskError && <p className="hint">{t(lang, 'reading')}</p>}
       {waitingClaim && (
         <div className="grove-item">
           <h3>{waitingClaim.title}</h3>
@@ -359,10 +362,10 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
             <p>{words.body}</p>
             <div className="actions">
               <button type="button" className="button is-primary" disabled={answer.busy} onClick={() => void answer.run(() => after(() => answerRequest(store, request.id, true)))}>
-                Accept
+                {t(lang, 'accept')}
               </button>
               <button type="button" className="button is-danger" disabled={answer.busy} onClick={() => void answer.run(() => after(() => answerRequest(store, request.id, false)))}>
-                Decline
+                {t(lang, 'decline')}
               </button>
             </div>
           </div>
@@ -370,23 +373,23 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
       })}
       {sentOpen.map((request) => (
         <div key={request.id} className="grove-item">
-          <h3>{sentRequestWords(request, who)}</h3>
-          <p>Waiting for an answer.</p>
+          <h3>{sentRequestWords(request, who, lang)}</h3>
+          <p>{t(lang, 'waitingForAnswer')}</p>
           <button type="button" className="button" disabled={withdraw.busy} onClick={() => void withdraw.run(() => after(() => withdrawRequest(store, request.id)))}>
-            Withdraw
+            {t(lang, 'withdraw')}
           </button>
         </div>
       ))}
       {openInvites.map((invitation) => (
         <div key={invitation.id} className="grove-item">
-          <h3>Open invitation</h3>
+          <h3>{t(lang, 'openInvitation')}</h3>
           <p>
             Made {formatDay(invitation.createdAt)}. Open until {formatDay(invitation.expiresAt)}. The code was shown once, when it was made.
           </p>
         </div>
       ))}
       {desk && !waitingClaim && toAnswer.length === 0 && sentOpen.length === 0 && openInvites.length === 0 && (
-        <p className="hint">Nothing is waiting on you.</p>
+        <p className="hint">{t(lang, 'nothingWaiting')}</p>
       )}
       {answer.error && (
         <p className="error" role="alert">
@@ -411,36 +414,38 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
         <span className="grove-spacer" />
         {narrow ? (
           <div className="grove-menu">
-            <button type="button" className="icon-button grove-menu-button" aria-label="Account and theme" aria-expanded={menu} onClick={() => setMenu((open) => !open)}>
+            <button type="button" className="icon-button grove-menu-button" aria-label={t(lang, 'accountAndTheme')} aria-expanded={menu} onClick={() => setMenu((open) => !open)}>
               <Icon name="more" />
             </button>
             {menu && (
               <div className="grove-menu-sheet">
-                <div className="grove-themes" role="group" aria-label="Theme">
+                <LangSwitch />
+                <div className="grove-themes" role="group" aria-label={t(lang, 'theme')}>
                   {THEME_SETTINGS.map((setting) => (
                     <button key={setting} type="button" className="button" aria-pressed={theme === setting} onClick={() => onTheme(setting)}>
-                      {THEME_LABEL[setting]}
+                      {t(lang, setting === 'device' ? 'match' : setting)}
                     </button>
                   ))}
                 </div>
                 <button type="button" className="button" onClick={onSignOut}>
-                  Sign out
+                  {t(lang, 'signOut')}
                 </button>
               </div>
             )}
           </div>
         ) : (
           <>
-            <div className="grove-themes" role="group" aria-label="Theme">
+            <LangSwitch />
+            <div className="grove-themes" role="group" aria-label={t(lang, 'theme')}>
               {THEME_SETTINGS.map((setting) => (
                 <button key={setting} type="button" className="button" aria-pressed={theme === setting} onClick={() => onTheme(setting)}>
-                  {THEME_LABEL[setting]}
+                  {t(lang, setting === 'device' ? 'match' : setting)}
                 </button>
               ))}
             </div>
             <span className="grove-who">{whoName}</span>
             <button type="button" className="button" onClick={onSignOut}>
-              Sign out
+              {t(lang, 'signOut')}
             </button>
           </>
         )}
@@ -448,10 +453,10 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
       {narrow && (
         <div className="grove-tabs">
           <button type="button" className="button" aria-pressed={pane === 'trees'} onClick={() => setPane('trees')}>
-            Trees
+            {t(lang, 'treesTab')}
           </button>
           <button type="button" className="button" aria-pressed={pane === 'desk'} onClick={() => setPane('desk')}>
-            Your desk
+            {t(lang, 'yourDesk')}
           </button>
         </div>
       )}

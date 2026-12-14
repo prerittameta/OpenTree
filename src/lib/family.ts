@@ -385,11 +385,15 @@ export function requestWords(request: Request, who: Names): RequestWords {
   };
 }
 
-export function sentRequestWords(request: SentRequest, who: Names): string {
-  const asked = who.name(request.askedPerson) ?? 'a relative';
+export function sentRequestWords(request: SentRequest, who: Names, lang: 'hi' | 'en' = 'en'): string {
+  const asked = who.name(request.askedPerson) ?? (lang === 'hi' ? 'एक रिश्तेदार' : 'a relative');
+  const profile = who.name(request.profileId) ?? (lang === 'hi' ? 'एक नए रिश्तेदार' : 'a new relative');
+  if (lang === 'hi') {
+    if (request.kind === 'union') return `आपने ${asked} से रिश्ते का रिकॉर्ड बदलने की सहमति माँगी।`;
+    return `आपने ${asked} से ${profile} को जोड़ने की सहमति माँगी।`;
+  }
   if (request.kind === 'union') return `You asked ${asked} to agree to a change in how your relationship is recorded.`;
-  const profile = who.name(request.profileId);
-  return `You asked ${asked} to agree to adding ${profile ?? 'a new relative'}.`;
+  return `You asked ${asked} to agree to adding ${profile}.`;
 }
 
 export const STATE_WORDS: Record<RequestState, string> = {

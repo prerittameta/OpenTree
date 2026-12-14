@@ -45,15 +45,15 @@ const label = (to: string, lang: 'hi' | 'en' = 'hi') => shortLabel(kinshipBetwee
 
 describe("an ancestor's spouse who is not your ancestor", () => {
   it('reads as the ancestor of that generation, never as a relative', () => {
-    expect(label('dadsdadswife')).toBe('दादी / Grandmother');
-    expect(label('mumsdadswife')).toBe('नानी / Grandmother');
-    expect(label('dadsmumshusband')).toBe('दादा / Grandfather');
-    expect(label('greatswife')).toBe('परदादी / Great-grandmother');
-    expect(label('dadsdadswife', 'en')).toBe('Dadi / Grandmother');
-    expect(label('dadsdadsspouse')).toBe('दादा / दादी / Grandparent');
+    expect(label('dadsdadswife')).toBe('दादी');
+    expect(label('mumsdadswife')).toBe('नानी');
+    expect(label('dadsmumshusband')).toBe('दादा');
+    expect(label('greatswife')).toBe('परदादी');
+    expect(label('dadsdadswife', 'en')).toBe('Grandmother');
+    expect(label('dadsdadsspouse')).toBe('दादा / दादी');
   });
 
   it('leaves a parent’s own spouse to the step-parent names', () => {
-    expect(label('dadswife')).toBe('सौतेली माँ / Stepmother');
+    expect(label('dadswife')).toBe('सौतेली माँ');
   });
 });

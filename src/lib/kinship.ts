@@ -234,12 +234,12 @@ export function kinshipFrom(g: Graph, from: string): Map<string, Kinship> {
   return out;
 }
 
-/** The relation as one line, name then English word: "भाभी / Cousin’s wife". */
+/** The relation in the language on screen: "भाभी" or "Cousin’s wife", never both. */
 export function shortLabel(k: Kinship | null | undefined, lang: Lang): string {
   if (!k) return '';
-  if (k.steps.length === 0) return lang === 'hi' ? 'आप / You' : 'You';
-  if (k.named) return `${lang === 'hi' ? k.hi : k.roman} / ${englishWord(k)}`;
-  return lang === 'hi' ? 'रिश्तेदार / Relative' : 'Relative';
+  if (k.steps.length === 0) return lang === 'hi' ? 'आप' : 'You';
+  if (k.named) return lang === 'hi' ? k.hi : englishWord(k);
+  return lang === 'hi' ? 'रिश्तेदार' : 'Relative';
 }
 
 /** One step of a path in words: "elder brother" or "बड़े भाई". */

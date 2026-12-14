@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { SignIn, SignInState } from '../lib/signin';
+import { LanguageProvider } from '../lib/i18n';
 import { Landing } from './Landing';
 
 /** A sign-in that is not used: the markup only needs the callbacks the screen closes over. */
@@ -20,7 +21,9 @@ function idleSignIn(): SignIn {
 
 const page = (signInOpen = false) =>
   renderToStaticMarkup(
-    <Landing state={{ step: 'out' }} signIn={idleSignIn()} appearance="light" onTheme={() => undefined} signInOpen={signInOpen} />,
+    <LanguageProvider>
+      <Landing state={{ step: 'out' }} signIn={idleSignIn()} theme="light" onTheme={() => undefined} signInOpen={signInOpen} />
+    </LanguageProvider>,
   );
 
 describe('the page before signing in', () => {
@@ -28,7 +31,9 @@ describe('the page before signing in', () => {
     const html = page();
     expect(html).toContain('Your family, on your terms');
     expect(html).toContain('A family tree that knows the names you use.');
-    expect(html).toContain('पत्नी / Wife');
+    expect(html).toContain('Wife');
+    expect(html).toContain('हिन्दी');
+    expect(html).not.toContain('पत्नी / Wife');
     expect(html).toContain('Ramprasad');
     expect(html).not.toContain('role="dialog"');
   });

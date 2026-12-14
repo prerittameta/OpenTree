@@ -6,10 +6,10 @@
  * one. A change says only that something changed, never what it was. Names are looked up in
  * the tree the server sent, so a card that is locked for this person stays "a private profile".
  */
-import type { FieldGroup, TreeData } from '../types';
+import type { FieldGroup, Lang, TreeData } from '../types';
 import { Refusal, type Store } from './backend';
 import type { Names } from './family';
-import { GROUP_LABEL } from './privacy';
+import { t, type CopyKey } from './i18n';
 
 export type ActivityKind =
   | 'person_added'
@@ -72,24 +72,21 @@ export async function loadActivity(store: Store, size = PAGE, before: number | n
 /** The newest change, or null: "No changes recorded yet". */
 export const lastChange = (changes: Activity[]): Activity | null => changes[0] ?? null;
 
-// ---------------------------------------------------------------------------
-// Words: Hindi, then English, on one line, as the tree writes "साथी / Partner"
-// ---------------------------------------------------------------------------
-
-export const LAST_CHANGE_LABEL = 'अंतिम बदलाव / Last change';
-export const NO_CHANGES = 'अभी कोई बदलाव दर्ज नहीं / No changes recorded yet';
-export const MORE_CHANGES = 'और दिखाएँ / Show more';
-
 export type ThreadFilter = 'all' | 'details' | 'people' | 'couples' | 'admins' | 'requests';
 
-export const FILTERS: { id: ThreadFilter; label: string }[] = [
-  { id: 'all', label: 'सब / All' },
-  { id: 'details', label: 'जानकारी / Details' },
-  { id: 'people', label: 'लोग / People' },
-  { id: 'couples', label: 'जोड़े / Couples' },
-  { id: 'admins', label: 'व्यवस्थापक / Admins' },
-  { id: 'requests', label: 'अनुरोध / Requests' },
+export const FILTERS: { id: ThreadFilter; key: CopyKey }[] = [
+  { id: 'all', key: 'filterAll' },
+  { id: 'details', key: 'filterDetails' },
+  { id: 'people', key: 'filterPeopleKind' },
+  { id: 'couples', key: 'filterCouples' },
+  { id: 'admins', key: 'filterAdmins' },
+  { id: 'requests', key: 'filterRequests' },
 ];
+
+export function filterLabel(id: ThreadFilter, lang: Lang): string {
+  const item = FILTERS.find((filter) => filter.id === id);
+  return item ? t(lang, item.key) : id;
+}
 
 const KIND_FILTER: Record<ActivityKind, ThreadFilter> = {
   person_added: 'people',
@@ -104,35 +101,41 @@ const KIND_FILTER: Record<ActivityKind, ThreadFilter> = {
 /** Which filter a change belongs under. */
 export const filterOf = (kind: ActivityKind): ThreadFilter => KIND_FILTER[kind];
 
-const KIND_LABEL: Record<ActivityKind, string> = {
-  person_added: 'जुड़े / Added',
-  details_changed: 'जानकारी / Details',
-  couple_changed: 'जोड़ा / Couple',
-  admin_made: 'व्यवस्थापक / Admin',
-  admin_stepped_down: 'व्यवस्थापक / Admin',
-  person_removed: 'हटाया / Removed',
-  person_restored: 'वापस / Brought back',
+const KIND_KEY: Record<ActivityKind, CopyKey> = {
+  person_added: 'added',
+  details_changed: 'details',
+  couple_changed: 'couple',
+  admin_made: 'admin',
+  admin_stepped_down: 'admin',
+  person_removed: 'removed',
+  person_restored: 'broughtBack',
 };
 
-/** The small heading over a change, in Hindi and English. */
-export const kindLabel = (kind: ActivityKind): string => KIND_LABEL[kind];
+/** The small heading over a change, in the language on screen. */
+export const kindLabel = (kind: ActivityKind, lang: Lang = 'en'): string => t(lang, KIND_KEY[kind]);
 
-/** The groups of details, named the way the profile names them, in Hindi and English. */
-export const GROUP_HINDI: Record<FieldGroup, string> = {
-  identity: 'नाम और फ़ोटो',
-  about: 'परिचय',
-  heritage: 'जड़ें',
-  birthday: 'जन्मदिन',
-  personal: 'आयु और रक्त समूह',
-  contact: 'संपर्क',
+const GROUP_KEY: Record<FieldGroup, CopyKey> = {
+  identity: 'groupIdentity',
+  about: 'groupAbout',
+  heritage: 'groupHeritage',
+  birthday: 'groupBirthday',
+  personal: 'groupPersonal',
+  contact: 'groupContact',
 };
-export const groupLabel = (group: FieldGroup): string => `${GROUP_HINDI[group]} / ${GROUP_LABEL[group]}`;
+
+/** The groups of details, named the way the profile names them. */
+export const groupLabel = (group: FieldGroup, lang: Lang = 'en'): string => t(lang, GROUP_KEY[group]);
 
 const FALLBACK = 'a private profile';
 
-/** The families named, from the tree the server sent: "the Sharma family", "the Sharma and Mishra families". */
-function familyWords(data: TreeData, familyIds: string[]): string {
+/** The families named, from the tree the server sent: "the Sharma family", "the Sharma and Mishra families". Names stay as typed. */
+function familyWords(data: TreeData, familyIds: string[], lang: Lang): string {
   const names = familyIds.map((f) => data.families.find((x) => x.id === f)?.name).filter((n): n is string => !!n);
+  if (lang === 'hi') {
+    if (names.length === 0) return 'परिवार';
+    if (names.length === 1) return `${names[0]} परिवार`;
+    return `${names.slice(0, -1).join(', ')} और ${names[names.length - 1]} परिवार`;
+  }
   if (names.length === 0) return 'the family';
   if (names.length === 1) return `the ${names[0]} family`;
   return `the ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} families`;
@@ -148,45 +151,74 @@ export interface ActivityWords {
 }
 
 /** What one change says, in words, from the names this person may read. */
-export function activityWords(change: Activity, data: TreeData, who: Names): ActivityWords {
-  const subject = who.name(change.subjectId) ?? FALLBACK;
+export function activityWords(change: Activity, data: TreeData, who: Names, lang: Lang = 'en'): ActivityWords {
+  const hiddenName = lang === 'hi' ? 'एक निजी प्रोफ़ाइल' : FALLBACK;
+  const subject = who.name(change.subjectId) ?? hiddenName;
   const actor = change.actorId ? who.name(change.actorId) : null;
   const by = actor ?? null;
-  const families = familyWords(data, change.familyIds);
+  const families = familyWords(data, change.familyIds, lang);
   const themselves = change.actorId !== null && change.actorId === change.subjectId;
-  const label = kindLabel(change.kind);
+  const label = kindLabel(change.kind, lang);
+  const other = who.name(change.withId) ?? hiddenName;
+  const group = change.group ? groupLabel(change.group, lang) : t(lang, 'details');
   let text: string;
-  switch (change.kind) {
-    case 'person_added':
-      text = `${subject} was added to ${families}.`;
-      break;
-    case 'details_changed': {
-      const group = change.group ? GROUP_LABEL[change.group] : 'details';
-      text = themselves ? `${subject} changed their ${group.toLowerCase()}.` : `${subject}’s ${group.toLowerCase()} changed.`;
-      break;
+  if (lang === 'hi') {
+    switch (change.kind) {
+      case 'person_added':
+        text = `${subject} को ${families} में जोड़ा गया।`;
+        break;
+      case 'details_changed':
+        text = themselves ? `${subject} ने अपनी ${group} बदली।` : `${subject} की ${group} बदली।`;
+        break;
+      case 'couple_changed':
+        text = `${subject} और ${other} की जानकारी बदली।`;
+        break;
+      case 'admin_made':
+        text = `${subject} को ${families} का व्यवस्थापक बनाया गया।`;
+        break;
+      case 'admin_stepped_down':
+        text = `${subject} ने ${families} के व्यवस्थापक पद से हट गए।`;
+        break;
+      case 'person_removed':
+        text = `${subject} को ${families} से हटाया गया।`;
+        break;
+      case 'person_restored':
+        text = `${subject} को ${families} में वापस लाया गया।`;
+        break;
     }
-    case 'couple_changed':
-      text = `The details of ${subject} and ${who.name(change.withId) ?? FALLBACK} changed.`;
-      break;
-    case 'admin_made':
-      text = `${subject} was made an admin of ${families}.`;
-      break;
-    case 'admin_stepped_down':
-      text = `${subject} stepped down as an admin of ${families}.`;
-      break;
-    case 'person_removed':
-      text = `${subject} was removed from ${families}.`;
-      break;
-    case 'person_restored':
-      text = `${subject} was brought back to ${families}.`;
-      break;
+  } else {
+    switch (change.kind) {
+      case 'person_added':
+        text = `${subject} was added to ${families}.`;
+        break;
+      case 'details_changed':
+        text = themselves ? `${subject} changed their ${group.toLowerCase()}.` : `${subject}’s ${group.toLowerCase()} changed.`;
+        break;
+      case 'couple_changed':
+        text = `The details of ${subject} and ${other} changed.`;
+        break;
+      case 'admin_made':
+        text = `${subject} was made an admin of ${families}.`;
+        break;
+      case 'admin_stepped_down':
+        text = `${subject} stepped down as an admin of ${families}.`;
+        break;
+      case 'person_removed':
+        text = `${subject} was removed from ${families}.`;
+        break;
+      case 'person_restored':
+        text = `${subject} was brought back to ${families}.`;
+        break;
+    }
   }
   return { label, text, by };
 }
 
 /** The "Last change, by X" line, or the line that says nothing is recorded. */
-export function lastChangeLine(change: Activity | null, data: TreeData, who: Names): { heading: string; text: string } {
-  if (!change) return { heading: LAST_CHANGE_LABEL, text: NO_CHANGES };
-  const words = activityWords(change, data, who);
-  return { heading: words.by ? `${LAST_CHANGE_LABEL}, by ${words.by}` : LAST_CHANGE_LABEL, text: words.text };
+export function lastChangeLine(change: Activity | null, data: TreeData, who: Names, lang: Lang = 'en'): { heading: string; text: string } {
+  const heading = t(lang, 'lastChange');
+  if (!change) return { heading, text: t(lang, 'noChanges') };
+  const words = activityWords(change, data, who, lang);
+  if (!words.by) return { heading, text: words.text };
+  return { heading: lang === 'hi' ? `${heading}, ${words.by} द्वारा` : `${heading}, by ${words.by}`, text: words.text };
 }

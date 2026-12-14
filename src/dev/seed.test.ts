@@ -117,7 +117,7 @@ describe('loading the sample family into a project', () => {
           expect(canSee(tree, graph, tree.meId, p, group), `${real.id} ${group}`).toBe(canSee(sample, sampleGraph, 'arjun', real, group));
         }
       }
-      expect(shortLabel(kin.get(ids.person.get('sneha')!), 'hi')).toBe('भाभी / Cousin’s wife');
+      expect(shortLabel(kin.get(ids.person.get('sneha')!), 'hi')).toBe('भाभी');
       // Those who have passed away arrive as such, with their dates where Arjun may see them.
       expect(tree.people.filter((p) => p.deceased).map((p) => p.given).sort()).toEqual(['Anita', 'Ramprasad', 'Shanti']);
       expect(tree.unions.filter((u) => u.ended === 'death')).toHaveLength(3);

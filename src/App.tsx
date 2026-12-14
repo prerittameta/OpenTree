@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { Lang, Person, TreeData } from './types';
+import type { Person, TreeData } from './types';
 import { Refusal, type Account, type Backend } from './lib/backend';
 import { buildGraph, fullName } from './lib/graph';
 import { kinshipBetween, kinshipFrom } from './lib/kinship';
@@ -13,6 +13,7 @@ import { START, HOME, addressPath, comesBackTo, parseLocation, redirectFor, tree
 import { returnAddress } from './lib/redirect';
 import { go, useLocation } from './lib/router';
 import { createSignIn } from './lib/signin';
+import { t, useLanguage } from './lib/i18n';
 import { DEVICE_DARK, loadThemeSetting, resolveTheme, saveThemeSetting, type ThemeSetting } from './lib/theme';
 import { forgetKeptTree, keptTree, type NewRelative, type RelativeKind } from './lib/store';
 import { CompareBar, type Compare } from './components/CompareBar';
@@ -24,7 +25,6 @@ import { ProfilePanel } from './components/ProfilePanel';
 import { TopBar } from './components/TopBar';
 import { TreeCanvas, type CanvasHandle } from './components/TreeCanvas';
 
-const LANG_KEY = 'open-tree:lang';
 const HINT_KEY = 'open-tree:hint-seen';
 
 /** Whether a media query holds, kept up to date as the window or the device setting changes. */
@@ -70,8 +70,8 @@ function tabMemory(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | unde
 
 /** Where each address leads: signed out, the page before signing in or the sign-in; signed in, the home and the trees. */
 export default function App({ backend }: { backend: Backend }) {
+  const { lang } = useLanguage();
   const [theme, setTheme] = useTheme();
-  const appearance = resolveTheme(theme, useMedia(DEVICE_DARK));
   const location = useLocation();
   const address = useMemo(() => parseLocation(location), [location]);
   // A sign-in started here comes back to the page this address says was wanted.
@@ -110,12 +110,12 @@ export default function App({ backend }: { backend: Backend }) {
     if (toFile) window.location.replace(toFile);
   }, [toFile]);
 
-  if (state.step === 'starting' || redirect || toFile) return <Waiting>Opening Open Tree…</Waiting>;
+  if (state.step === 'starting' || redirect || toFile) return <Waiting>{t(lang, 'opening')}</Waiting>;
   if (state.step === 'in') {
     if (address.page === 'home' || address.page === 'tree') {
       return <Home key={state.account.id} backend={backend} account={state.account} theme={theme} onTheme={setTheme} onSignOut={() => void signOut()} address={address} />;
     }
-    return <NotAvailable what="page" home={addressPath(HOME)} homeLabel="Go to your home" />;
+    return <NotAvailable what="page" home={addressPath(HOME)} homeLabel={t(lang, 'goHome')} />;
   }
   if (address.page === 'start') {
     return (
@@ -123,7 +123,7 @@ export default function App({ backend }: { backend: Backend }) {
         state={state}
         signIn={signIn}
         onPracticeLink={backend.openPracticeLink}
-        appearance={appearance}
+        theme={theme}
         onTheme={setTheme}
       />
     );
@@ -131,7 +131,7 @@ export default function App({ backend }: { backend: Backend }) {
   if (address.page === 'sign-in') {
     return <SignInScreen state={state} onSend={signIn.send} onGoogle={signIn.google} onStartOver={signIn.startOver} onPracticeLink={backend.openPracticeLink} />;
   }
-  return <NotAvailable what="page" home={addressPath(START)} homeLabel="Go to Open Tree" />;
+  return <NotAvailable what="page" home={addressPath(START)} homeLabel={t(lang, 'goStart')} />;
 }
 
 interface HomeProps {
@@ -147,6 +147,7 @@ type Loaded = { step: 'loading' } | { step: 'nobody' } | { step: 'failed'; offli
 
 /** Fetches what the server holds for the signed-in account, and shows the tree once it is here. */
 function Home(props: HomeProps) {
+  const { lang } = useLanguage();
   const { backend, account } = props;
   const [loaded, setLoaded] = useState<Loaded>({ step: 'loading' });
 
@@ -177,7 +178,7 @@ function Home(props: HomeProps) {
     if (toHome) go(addressPath(HOME), { replace: true });
   }, [toHome]);
 
-  if (loaded.step === 'loading') return <Waiting>Getting your family tree…</Waiting>;
+  if (loaded.step === 'loading') return <Waiting>{t(lang, 'opening')}</Waiting>;
   if (loaded.step === 'failed') return <LoadFailed account={account} offline={loaded.offline} onRetry={retry} onSignOut={props.onSignOut} />;
   if (loaded.step === 'nobody') return <StartScreen store={backend} account={account} onStarted={retry} onRetry={retry} onSignOut={props.onSignOut} />;
   // An account whose own person was removed is sent nothing of the tree, itself included.
@@ -193,6 +194,7 @@ function Home(props: HomeProps) {
  * that does not exist, shows the same plain page, so the address tells nothing.
  */
 function SignedIn(props: TreeProps) {
+  const { lang } = useLanguage();
   const { data, address } = props;
   const visible = useMemo(() => visibleFamilyIds(data, buildGraph(data)), [data]);
   const shown = treeToShow(address, visible);
@@ -209,7 +211,7 @@ function SignedIn(props: TreeProps) {
           <Tree key={kept} {...props} data={slice.tree} lens={slice.lens} onBack={() => go(addressPath(HOME))} />
         </div>
       )}
-      {address.page === 'tree' && !shown && <NotAvailable what="tree" home={addressPath(HOME)} homeLabel="Go to your home" />}
+      {address.page === 'tree' && !shown && <NotAvailable what="tree" home={addressPath(HOME)} homeLabel={t(lang, 'goHome')} />}
     </div>
   );
 }
@@ -228,7 +230,7 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [compare, setCompare] = useState<Compare>({ step: 'off' });
-  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'hi'));
+  const { lang } = useLanguage();
   const [notice, setNotice] = useState('');
   const [hint, setHint] = useState(() => !localStorage.getItem(HINT_KEY));
   const [manage, setManage] = useState<ManageTab | null>(null);
@@ -246,10 +248,6 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
 
   const forward = useMemo(() => (compare.step === 'shown' ? kinshipBetween(graph, compare.a, compare.b) : null), [graph, compare]);
   const backward = useMemo(() => (compare.step === 'shown' ? kinshipBetween(graph, compare.b, compare.a) : null), [graph, compare]);
-
-  useEffect(() => {
-    localStorage.setItem(LANG_KEY, lang);
-  }, [lang]);
 
   useEffect(() => {
     if (!notice) return;
@@ -426,7 +424,6 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
         data={data}
         graph={graph}
         viewerId={viewerId}
-        lang={lang}
         theme={theme}
         comparing={compare.step !== 'off'}
         onSelect={open}
@@ -438,7 +435,6 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
           setSelectedId(null);
           setCompare(compare.step === 'off' ? { step: 'first' } : { step: 'off' });
         }}
-        onLang={setLang}
         onTheme={setTheme}
         account={account}
         waiting={waiting}

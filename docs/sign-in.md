@@ -85,9 +85,9 @@ Every change goes to the server, which checks it and may refuse:
 
 These need the owner's own access. Each reads its secret from the environment and never prints or stores it.
 
-**Where sign-in comes back to.** The app asks both Google and the email link to return to the address it is open at, and that address is chosen in one function, `returnAddress()` in `src/lib/redirect.ts`. A phone app later answers to an address of its own, such as `opentree://`, by changing that function alone; the address must then also be added to the list below.
+**Where sign-in comes back to.** The app asks both Google and the email link to return to the page the person wanted: `/home`, or `/tree/<id>` when a signed-out visitor opened a tree's address and was sent to `/sign-in` first. That address is chosen in one function, `returnAddress()` in `src/lib/redirect.ts`. It is this site's own address plus a page built from its parts (`/home` or `/tree/<id>`), never text copied from the address bar, so a `?next=` pointing at another site is ignored and cannot send the person away. A phone app later answers to an address of its own, such as `opentree://`, by changing that function alone; the address must then also be added to the list below.
 
-**Dashboard, once.** Under Authentication, URL Configuration, add the address the app is opened at to "Redirect URLs", for example `http://localhost:5184/**`, and set "Site URL" to it. Both the email link and the return from Google only come back to an address listed there; any other address is replaced by the Site URL.
+**Dashboard, once.** Under Authentication, URL Configuration, add the address the app is opened at to "Redirect URLs", for example `http://localhost:5184/**`, and set "Site URL" to it. Both the email link and the return from Google only come back to an address listed there; any other address is replaced by the Site URL. The `/**` ending covers every page the app returns to, so `https://<the site>/**` is the one entry the hosted site needs.
 
 **Google.** Turning on Google sign-in is done in the Google Cloud Console and in the dashboard, by the owner, in this order. The client secret is typed into the dashboard and nowhere else.
 

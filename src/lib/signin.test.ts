@@ -87,6 +87,19 @@ describe('signing in with a link', () => {
     expect(kept.held.size).toBe(1);
   });
 
+  it('asks for the return address when it sends, so a page chosen since then is used', async () => {
+    const { backend, fake } = fakeBackend();
+    let page = 'http://localhost:5184/home';
+    const signIn = createSignIn(backend, { returnTo: () => page, now: () => 1_000_000 });
+    signIn.start();
+    await settle();
+    page = 'http://localhost:5184/tree/abc';
+    await signIn.send('arjun@example.com');
+    await signIn.google();
+    expect(fake.sent).toEqual([{ email: 'arjun@example.com', returnTo: 'http://localhost:5184/tree/abc' }]);
+    expect(fake.left).toEqual(['http://localhost:5184/tree/abc']);
+  });
+
   it('asks for a real address before anything is sent', async () => {
     const { signIn, fake } = await started();
     await signIn.send('arjun at example');

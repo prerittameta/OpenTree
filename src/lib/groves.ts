@@ -152,6 +152,22 @@ function adminLine(data: TreeData, graph: Graph, family: Family): { admins: stri
 }
 
 /**
+ * The families whose tree this person may open: their own, and those linked with one of
+ * their own. It is the same list as the cards, and the only one an address such as
+ * /tree/<id> is checked against.
+ */
+export function visibleFamilyIds(data: TreeData, graph: Graph): Set<string> {
+  const me = graph.byId.get(data.meId);
+  if (!me) return new Set();
+  const mine = new Set(me.families);
+  return new Set(
+    data.families
+      .filter((family) => mine.has(family.id) || data.links.some(([a, b]) => (a === family.id && mine.has(b)) || (b === family.id && mine.has(a))))
+      .map((family) => family.id),
+  );
+}
+
+/**
  * One card for each family this person belongs to, then each family linked with
  * one of those. Order is admins' own trees, then other trees they belong to, then
  * linked ones, and by name inside each.
@@ -160,10 +176,8 @@ export function groveCards(data: TreeData, graph: Graph): GroveCard[] {
   const me = graph.byId.get(data.meId);
   if (!me) return [];
   const mine = new Set(me.families);
-  const visible = data.families.filter((family) => {
-    if (mine.has(family.id)) return true;
-    return data.links.some(([a, b]) => (a === family.id && mine.has(b)) || (b === family.id && mine.has(a)));
-  });
+  const shown = visibleFamilyIds(data, graph);
+  const visible = data.families.filter((family) => shown.has(family.id));
 
   const cards = visible.map((family) => {
     const role = roleOf(family, data.meId, mine);

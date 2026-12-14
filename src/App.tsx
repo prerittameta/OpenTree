@@ -6,15 +6,17 @@ import { kinshipBetween, kinshipFrom } from './lib/kinship';
 import { computeLayout } from './lib/layout';
 import { canEdit, canSee } from './lib/privacy';
 import { loadRequests, loadSentRequests, namesIn, type SentRequest } from './lib/family';
-import { treeOfFamily } from './lib/groves';
+import { treeOfFamily, visibleFamilyIds } from './lib/groves';
 import { GroveHome } from './components/GroveHome';
 import { CANNOT_ADD, addRelative, askToAddRelative, explain, loadTree, savePerson } from './lib/remote';
+import { START, HOME, addressPath, comesBackTo, parseLocation, redirectFor, treeToShow, type Address } from './lib/address';
 import { returnAddress } from './lib/redirect';
-import { createSignIn } from './lib/signin';
+import { go, useLocation } from './lib/router';
+import { createSignIn, type SignIn } from './lib/signin';
 import { DEVICE_DARK, loadThemeSetting, resolveTheme, saveThemeSetting, type ThemeSetting } from './lib/theme';
 import { forgetKeptTree, keptTree, type NewRelative, type RelativeKind } from './lib/store';
 import { CompareBar, type Compare } from './components/CompareBar';
-import { LoadFailed, RemovedSelf, SignInScreen, StartScreen, Waiting } from './components/Gate';
+import { LoadFailed, NotAvailable, RemovedSelf, SignInScreen, StartScreen, Waiting } from './components/Gate';
 import { Icon } from './components/Icon';
 import { Manage, type ManageTab } from './components/Manage';
 import { ProfilePanel } from './components/ProfilePanel';
@@ -65,11 +67,18 @@ function tabMemory(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | unde
   }
 }
 
-/** Signed out, the sign-in screen. Signed in, the tree the server holds for that account. */
+/** Where each address leads: signed out, the page before signing in or the sign-in; signed in, the home and the trees. */
 export default function App({ backend }: { backend: Backend }) {
   const [theme, setTheme] = useTheme();
+  const location = useLocation();
+  const address = useMemo(() => parseLocation(location), [location]);
+  // A sign-in started here comes back to the page this address says was wanted.
+  const comeBack = useRef(HOME);
+  useEffect(() => {
+    comeBack.current = comesBackTo(address);
+  });
   const signIn = useMemo(
-    () => createSignIn(backend, { returnTo: returnAddress(), memory: tabMemory() }),
+    () => createSignIn(backend, { returnTo: () => returnAddress(comeBack.current), memory: tabMemory() }),
     [backend],
   );
   useEffect(() => signIn.start(), [signIn]);
@@ -81,15 +90,50 @@ export default function App({ backend }: { backend: Backend }) {
   }, [signIn]);
   const state = useSyncExternalStore(signIn.subscribe, signIn.get);
 
-  if (state.step === 'starting') return <Waiting>Opening Open Tree…</Waiting>;
-  if (state.step !== 'in') {
+  // Until the first answer is in, nobody is sent anywhere: a session being found is not a signed-out visitor.
+  const redirect = state.step === 'starting' ? null : redirectFor(address, state.step === 'in');
+  const redirectTo = redirect ? addressPath(redirect) : null;
+  useEffect(() => {
+    if (redirectTo) go(redirectTo, { replace: true });
+  }, [redirectTo]);
+
+  const signOut = async () => {
+    await signIn.signOut();
+    go(addressPath(START), { replace: true });
+  };
+
+  // The plain pages are files the host serves, with a slash at the end. Reached without it, the browser is sent to the file.
+  const toFile = address.page === 'static' && window.location.pathname !== address.path ? address.path : null;
+  useEffect(() => {
+    if (toFile) window.location.replace(toFile);
+  }, [toFile]);
+
+  if (state.step === 'starting' || redirect || toFile) return <Waiting>Opening Open Tree…</Waiting>;
+  if (state.step === 'in') {
+    if (address.page === 'home' || address.page === 'tree') {
+      return <Home key={state.account.id} backend={backend} account={state.account} theme={theme} onTheme={setTheme} onSignOut={() => void signOut()} address={address} />;
+    }
+    return <NotAvailable what="page" home={addressPath(HOME)} homeLabel="Go to your home" />;
+  }
+  if (address.page === 'start') return <BeforeSignIn state={state} signIn={signIn} onPracticeLink={backend.openPracticeLink} />;
+  if (address.page === 'sign-in') {
     return <SignInScreen state={state} onSend={signIn.send} onGoogle={signIn.google} onStartOver={signIn.startOver} onPracticeLink={backend.openPracticeLink} />;
   }
-  return <Home key={state.account.id} backend={backend} account={state.account} theme={theme} onTheme={setTheme} onSignOut={signIn.signOut} />;
+  return <NotAvailable what="page" home={addressPath(START)} homeLabel="Go to Open Tree" />;
+}
+
+/**
+ * The page at `/`, before anyone has signed in. The Growing tree landing goes here and
+ * opens the sign-in as a dialog, `<SignInScreen presentation="dialog" onClose=… />`, over
+ * itself. Until it is built, this is the sign-in screen, as a page.
+ */
+function BeforeSignIn({ state, signIn, onPracticeLink }: { state: Parameters<typeof SignInScreen>[0]['state']; signIn: SignIn; onPracticeLink?: (email: string) => Promise<void> }) {
+  return <SignInScreen state={state} onSend={signIn.send} onGoogle={signIn.google} onStartOver={signIn.startOver} onPracticeLink={onPracticeLink} />;
 }
 
 interface HomeProps {
   backend: Backend;
+  address: Address;
   account: Account;
   theme: ThemeSetting;
   onTheme(theme: ThemeSetting): void;
@@ -134,25 +178,29 @@ function Home(props: HomeProps) {
   return <SignedIn {...props} data={loaded.data} onReload={load} />;
 }
 
-/** Home, and one open tree, kept mounted so coming back does not forget either. */
+/**
+ * Home, and one open tree, kept mounted so coming back does not forget either. Which is
+ * shown comes from the address. An address for a tree that is not one of the viewer's, or
+ * that does not exist, shows the same plain page, so the address tells nothing.
+ */
 function SignedIn(props: TreeProps) {
-  const [shown, setShown] = useState<string | null>(null);
+  const { data, address } = props;
+  const visible = useMemo(() => visibleFamilyIds(data, buildGraph(data)), [data]);
+  const shown = treeToShow(address, visible);
   const [kept, setKept] = useState<string | null>(null);
-  const open = (id: string) => {
-    setKept(id);
-    setShown(id);
-  };
-  const slice = useMemo(() => (kept ? treeOfFamily(props.data, kept) : null), [props.data, kept]);
+  if (shown && shown !== kept) setKept(shown);
+  const slice = useMemo(() => (kept && visible.has(kept) ? treeOfFamily(data, kept) : null), [data, kept, visible]);
   return (
     <div className="view-stack">
-      <div className="view-home" hidden={shown !== null}>
-        <GroveHome {...props} onOpen={open} />
+      <div className="view-home" hidden={address.page !== 'home'}>
+        <GroveHome {...props} />
       </div>
       {slice && (
-        <div className="view-tree" hidden={shown === null}>
-          <Tree key={kept} {...props} data={slice.tree} lens={slice.lens} onBack={() => setShown(null)} />
+        <div className="view-tree" hidden={!shown}>
+          <Tree key={kept} {...props} data={slice.tree} lens={slice.lens} onBack={() => go(addressPath(HOME))} />
         </div>
       )}
+      {address.page === 'tree' && !shown && <NotAvailable what="tree" home={addressPath(HOME)} homeLabel="Go to your home" />}
     </div>
   );
 }

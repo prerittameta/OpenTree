@@ -22,7 +22,9 @@ import {
 import { buildGraph } from '../lib/graph';
 import { groveCards, treesHeading, type GroveShape } from '../lib/groves';
 import { THEME_LABEL, THEME_SETTINGS, type ThemeSetting } from '../lib/theme';
+import { addressPath } from '../lib/address';
 import { BrandMark, Icon } from './Icon';
+import { Link } from './Link';
 import { useAction } from './useAction';
 
 interface Props {
@@ -33,7 +35,6 @@ interface Props {
   onTheme(theme: ThemeSetting): void;
   onSignOut(): void;
   onReload(): Promise<TreeData | null>;
-  onOpen(familyId: string): void;
 }
 
 function useMedia(query: string) {
@@ -85,7 +86,7 @@ function GroveMark({ shape, color }: { shape: GroveShape; color: string }) {
   );
 }
 
-export function GroveHome({ backend: store, account, data, theme, onTheme, onSignOut, onReload, onOpen }: Props) {
+export function GroveHome({ backend: store, account, data, theme, onTheme, onSignOut, onReload }: Props) {
   const graph = useMemo(() => buildGraph(data), [data]);
   const cards = useMemo(() => groveCards(data, graph), [data, graph]);
   const who = useMemo(() => namesIn(data, graph), [data, graph]);
@@ -200,9 +201,9 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
                     <dt>How it joined</dt>
                     <dd>{card.joined}</dd>
                   </dl>
-                  <button type="button" className="button is-primary" onClick={() => onOpen(card.familyId)}>
+                  <Link className="button is-primary" to={addressPath({ page: 'tree', id: card.familyId })}>
                     Open {card.name}
-                  </button>
+                  </Link>
                 </div>
               )}
             </article>
@@ -345,10 +346,10 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
       </header>
       {narrow && (
         <div className="grove-tabs">
-          <button type="button" className={`button${pane === 'trees' ? ' is-primary' : ''}`} aria-pressed={pane === 'trees'} onClick={() => setPane('trees')}>
+          <button type="button" className="button" aria-pressed={pane === 'trees'} onClick={() => setPane('trees')}>
             Trees
           </button>
-          <button type="button" className={`button${pane === 'desk' ? ' is-primary' : ''}`} aria-pressed={pane === 'desk'} onClick={() => setPane('desk')}>
+          <button type="button" className="button" aria-pressed={pane === 'desk'} onClick={() => setPane('desk')}>
             Your desk
           </button>
         </div>

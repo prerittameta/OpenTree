@@ -91,7 +91,8 @@ function contentRules(): Plugin {
 
 export default defineConfig({
   plugins: [react(), practice(), contentRules()],
-  base: './',
+  // Absolute, so that a page at /tree/<id> finds its scripts and styles at /assets/…, not at /tree/assets/….
+  base: '/',
   // The theme tests read the stylesheets, which Vitest leaves empty unless asked.
   test: { environment: 'node', css: true },
 });

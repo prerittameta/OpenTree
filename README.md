@@ -44,7 +44,7 @@ In Cloudflare, go to Workers & Pages, Create, Pages, Connect to Git, and choose 
 | Root directory | leave empty |
 | Node version | 22. The file `.node-version` already says so; the environment variable `NODE_VERSION` set to `22` does the same |
 
-No environment variable is needed. The app has one page and no routes of its own, so no redirect file is needed either. `public/_headers` makes Cloudflare send the headers that a page cannot set for itself (no other site may show the app in a frame). The address of the hosted project and its publishable key are in `src/lib/supabase.ts`, and both are meant to be public. To point a copy at a different project, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Cloudflare before the build.
+No environment variable is needed. The app has addresses of its own (see [Addresses](#addresses)), so the host must answer an address that is not a file with `index.html`: for a Worker that is `"not_found_handling": "single-page-application"` under `assets` in `wrangler.jsonc`, and Pages does it by itself when there is no `404.html`. `public/_headers` makes Cloudflare send the headers that a page cannot set for itself (no other site may show the app in a frame). The address of the hosted project and its publishable key are in `src/lib/supabase.ts`, and both are meant to be public. To point a copy at a different project, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Cloudflare before the build.
 
 The app does not need to know its own address: it asks the browser, and the sign-in link brings the person back to where they asked from. The project, however, must be told once which addresses it may send people back to. When Cloudflare shows the address, `https://<project>.pages.dev`, open the Supabase dashboard, Authentication, URL Configuration, and set:
 
@@ -67,6 +67,20 @@ Until the two settings above are made, the emailed link sends the person to the 
 - **Invitations and requests.** A profile with no account is claimed with a code that works once and lasts 7 days. Close relatives who already have accounts are asked to agree, and a claim nobody finishes answering ends after 28 days. The menu lists requests to answer and requests sent, invitations, family admins and people removed, who can be brought back.
 - **Your own tree.** An account that is in no tree yet can start one. "Save a copy to this device" downloads the part of the tree you can see as a JSON file.
 
+## Addresses
+
+The app has no router library: the browser's address bar and history are enough for five addresses (`src/lib/address.ts` reads and checks them, `src/lib/router.ts` moves between them).
+
+| Address | What it is |
+| --- | --- |
+| `/` | The page before signing in. Today it is the sign-in screen, and the Growing tree landing goes in its place (`BeforeSignIn` in `src/App.tsx`), opening the sign-in as a dialog: `SignInScreen` renders as a page or, with `presentation="dialog"`, over the page behind it. Signed in, `/` goes on to `/home` |
+| `/sign-in` | Signing in. `/sign-in?next=/tree/<id>` comes back to that page afterwards; any other `next` is ignored and the sign-in comes back to `/home` |
+| `/home` | The home of groves. Signed out, it goes to `/sign-in` and comes back |
+| `/tree/<id>` | One tree, by the id of its family, never by a name. An id the viewer cannot see, or that does not exist, shows the same plain "This tree is not available" |
+| `/about`, `/privacy`, `/terms` | Plain files in `public/`, not part of the app |
+
+Back, forward and reload work at every address. Where a sign-in comes back to is decided in one function, `returnAddress()` in `src/lib/redirect.ts`: this site's own address and the page wanted, built from the parts of that page, so it cannot point at another site.
+
 ## How it is built
 
 React, TypeScript and Vite. The only other things shipped to the browser are the Supabase client library, which signs in and talks to the server, and two open-source fonts, Mukta and Tiro Devanagari Hindi.
@@ -80,6 +94,7 @@ React, TypeScript and Vite. The only other things shipped to the browser are the
 | `src/lib/layout.ts` | Places everyone on the canvas |
 | `src/lib/privacy.ts` | Who may see and edit what |
 | `src/lib/signin.ts` | The steps of signing in with Google or an emailed link |
+| `src/lib/address.ts`, `src/lib/router.ts` | The addresses of the app, who may be at which, and moving between them with the browser's history |
 | `src/lib/redirect.ts`, `src/lib/google.ts` | Where a sign-in comes back to, in one place, and the name and photo taken from Google |
 | `src/lib/backend.ts`, `src/lib/supabase.ts` | What the app asks of a server, and the hosted project that answers |
 | `src/lib/remote.ts` | Reading the tree from the server and saving changes through it |

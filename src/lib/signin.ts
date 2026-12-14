@@ -88,8 +88,8 @@ export interface SignIn {
 }
 
 export interface SignInOptions {
-  /** Where the link in the email comes back to. */
-  returnTo: string;
+  /** Where the link in the email, and the return from Google, come back to. A function when it depends on the page the person is on. */
+  returnTo: string | (() => string);
   /** Remembers that a link was sent, so a reload does not ask for another, and that the tab left for Google. */
   memory?: Memory;
   now?: () => number;
@@ -98,6 +98,7 @@ export interface SignInOptions {
 export function createSignIn(backend: Backend, { returnTo, memory, now = Date.now }: SignInOptions): SignIn {
   let state: SignInState = { step: 'starting' };
   const listeners = new Set<() => void>();
+  const comeBackTo = () => (typeof returnTo === 'function' ? returnTo() : returnTo);
   const set = (next: SignInState) => {
     state = next;
     for (const listener of listeners) listener();
@@ -192,7 +193,7 @@ export function createSignIn(backend: Backend, { returnTo, memory, now = Date.no
 
       set(again ? { ...before, problem: undefined, again: true } : { step: 'sending', email: address });
       try {
-        await backend.sendLink(address, returnTo);
+        await backend.sendLink(address, comeBackTo());
         const sent = { email: address, at: now() };
         remember(sent);
         if (state.step !== 'in') set({ step: 'sent', ...sent });
@@ -211,7 +212,7 @@ export function createSignIn(backend: Backend, { returnTo, memory, now = Date.no
         // Without it a cancelled return only gets the general words.
       }
       try {
-        await backend.signInWithGoogle(returnTo);
+        await backend.signInWithGoogle(comeBackTo());
         // The page is leaving. Nothing more to show.
       } catch (error) {
         forgetGoogle();

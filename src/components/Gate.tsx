@@ -17,22 +17,60 @@ import {
 } from '../lib/family';
 import { explain, myPersonId, startFamily, applyGoogleDetails } from '../lib/remote';
 import { RESEND_AFTER, type SignInState } from '../lib/signin';
-import { BrandMark, GoogleMark } from './Icon';
+import { BrandMark, GoogleMark, Icon } from './Icon';
+import { Link } from './Link';
 import { useAction } from './useAction';
 import { useGooglePhoto } from './useGooglePhoto';
 
+/** How a gate is shown: as a page of its own, or as a dialog over the page behind it, for the landing page to open. */
+export interface Presentation {
+  presentation?: 'page' | 'dialog';
+  /** The dialog's way out: the close button, the Escape key and a press on the page behind. */
+  onClose?(): void;
+}
+
 /** The page shown before the tree: one sheet of the family ledger on the plain canvas. */
-function Gate({ children }: { children: ReactNode }) {
-  return (
-    <main className="gate">
-      <div className="gate-page">
-        <p className="gate-brand">
-          <BrandMark size={30} />
-          <span className="brand-name">Open Tree</span>
-        </p>
-        {children}
+function Gate({ children, presentation = 'page', onClose }: { children: ReactNode } & Presentation) {
+  const sheet = (
+    <div className={`gate-page${presentation === 'dialog' ? ' is-dialog' : ''}`} role={presentation === 'dialog' ? 'dialog' : undefined} aria-modal={presentation === 'dialog' ? true : undefined} aria-label={presentation === 'dialog' ? 'Sign in' : undefined}>
+      {presentation === 'dialog' && onClose && (
+        <button type="button" className="icon-button gate-close" onClick={onClose} aria-label="Close">
+          <Icon name="close" />
+        </button>
+      )}
+      <p className="gate-brand">
+        <BrandMark size={30} />
+        <span className="brand-name">Open Tree</span>
+      </p>
+      {children}
+    </div>
+  );
+  useEffect(() => {
+    if (presentation !== 'dialog' || !onClose) return;
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [presentation, onClose]);
+  if (presentation === 'dialog') {
+    return (
+      <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose?.()}>
+        {sheet}
       </div>
-    </main>
+    );
+  }
+  return <main className="gate">{sheet}</main>;
+}
+
+/** An address that opens nothing for this viewer. It says the same for an id that is not theirs to see and an id that does not exist, and never repeats the address. */
+export function NotAvailable({ what, home, homeLabel }: { what: 'tree' | 'page'; home: string; homeLabel: string }) {
+  return (
+    <Gate>
+      <h1>This {what} is not available</h1>
+      <p>It may not exist, or it may not be one you can open.</p>
+      <Link className="button is-primary gate-main" to={home}>
+        {homeLabel}
+      </Link>
+    </Gate>
   );
 }
 
@@ -60,7 +98,7 @@ function useSecondsUntil(until: number) {
   return seconds;
 }
 
-interface SignInProps {
+interface SignInProps extends Presentation {
   state: Exclude<SignInState, { step: 'starting' } | { step: 'in' }>;
   onSend(email: string): void;
   onGoogle(): void;
@@ -69,10 +107,10 @@ interface SignInProps {
   onPracticeLink?(email: string): Promise<void>;
 }
 
-export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeLink }: SignInProps) {
+export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeLink, presentation, onClose }: SignInProps) {
   const [email, setEmail] = useState('');
 
-  if (state.step === 'sent') return <CheckEmail state={state} onSend={onSend} onGoogle={onGoogle} onStartOver={onStartOver} onPracticeLink={onPracticeLink} />;
+  if (state.step === 'sent') return <CheckEmail state={state} onSend={onSend} onGoogle={onGoogle} onStartOver={onStartOver} onPracticeLink={onPracticeLink} presentation={presentation} onClose={onClose} />;
 
   const sending = state.step === 'sending';
   const leaving = state.step === 'leaving';
@@ -84,7 +122,7 @@ export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeL
   const googleProblem = state.step === 'out' && state.where === 'google';
 
   return (
-    <Gate>
+    <Gate presentation={presentation} onClose={onClose}>
       <h1>Sign in to your family tree</h1>
       <p>Use your Google account, or get a link by email. There is no password to remember.</p>
       <button type="button" className="button gate-main gate-google" disabled={sending || leaving} onClick={onGoogle}>
@@ -134,11 +172,11 @@ export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeL
   );
 }
 
-function CheckEmail({ state, onSend, onStartOver, onPracticeLink }: SignInProps & { state: { step: 'sent' } }) {
+function CheckEmail({ state, onSend, onStartOver, onPracticeLink, presentation, onClose }: SignInProps & { state: { step: 'sent' } }) {
   const wait = useSecondsUntil(state.at + RESEND_AFTER);
 
   return (
-    <Gate>
+    <Gate presentation={presentation} onClose={onClose}>
       <h1>Check your email</h1>
       <p>
         We sent a link to <strong className="gate-email">{state.email}</strong>. Open it in this browser, on this device, and you will be signed in.

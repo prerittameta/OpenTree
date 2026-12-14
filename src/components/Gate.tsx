@@ -87,7 +87,7 @@ export function SignInScreen({ state, onSend, onGoogle, onStartOver, onPracticeL
     <Gate>
       <h1>Sign in to your family tree</h1>
       <p>Use your Google account, or get a link by email. There is no password to remember.</p>
-      <button type="button" className="button is-primary gate-main gate-google" disabled={sending || leaving} onClick={onGoogle}>
+      <button type="button" className="button gate-main gate-google" disabled={sending || leaving} onClick={onGoogle}>
         <GoogleMark size={20} />
         {leaving ? 'Opening Google…' : 'Continue with Google'}
       </button>

@@ -162,8 +162,11 @@
   --brand-leaf: #faf4e3;
   --brand-leaf-teal: #45c2b1;
 
-  /* Google's "G" and the white disc it sits on, whose colours Google prescribes */
-  --google-chip: #ffffff;
+  /* Google's "G" and its light sign-in button, whose colours Google prescribes; the sign-in sheet is paper in both themes */
+  --google-button-fill: #ffffff;
+  --google-button-stroke: #747775;
+  --google-button-text: #1f1f1f;
+  --google-button-hover: rgba(31, 31, 31, 0.08);
   --google-blue: #4285f4;
   --google-green: #34a853;
   --google-yellow: #fbbc05;

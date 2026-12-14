@@ -1241,16 +1241,24 @@ button {
   margin: 6px 0 16px;
 }
 
-.gate-google {
+.gate-google,
+.gate-google:hover {
   gap: 10px;
   margin-bottom: 8px;
+  padding: 0 12px;
+  border-color: var(--google-button-stroke);
+  background: var(--google-button-fill);
+  color: var(--google-button-text);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.gate-google:hover:not(:disabled) {
+  background-image: linear-gradient(var(--google-button-hover), var(--google-button-hover));
 }
 
 .google-mark {
-  box-sizing: content-box;
-  padding: 4px;
-  border-radius: 50%;
-  background: var(--google-chip);
+  flex: none;
 }
 
 .google-blue {

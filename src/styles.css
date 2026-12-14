@@ -2420,6 +2420,12 @@ a.button {
   display: none;
 }
 
+/* The phone trunk is longer than the desktop lines. A short dash would stop before Dinesh. */
+.landing-tree.is-narrow .landing-branch:not(.is-far) {
+  stroke-dasharray: 4000;
+  stroke-dashoffset: 4000;
+}
+
 .landing-branch {
   stroke: var(--family-marigold-text);
   stroke-width: 2;
@@ -2650,6 +2656,10 @@ a.button {
   .landing-garland {
     animation: none;
     opacity: 1;
+    stroke-dashoffset: 0;
+  }
+
+  .landing-tree.is-narrow .landing-branch:not(.is-far) {
     stroke-dashoffset: 0;
   }
 }

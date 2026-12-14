@@ -31,7 +31,7 @@ export function groupRow(p: Person, group: FieldGroup): Row {
     case 'heritage':
       return { person_id: p.id, gotra: p.gotra ?? null, kuldevta: p.kuldevta ?? null, native_village: p.nativeVillage ?? null, rashi: p.rashi ?? null, nakshatra: p.nakshatra ?? null };
     case 'birthday':
-      return { person_id: p.id, birth_month: born.month, birth_day: born.day };
+      return { person_id: p.id, birth_month: born.month, birth_day: born.day, birth_time: p.birthTime ? `${p.birthTime}:00` : null, birth_place: p.birthPlace ?? null };
     case 'personal':
       return { person_id: p.id, birth_year: born.year, blood_group: p.bloodGroup ?? null };
     case 'contact':

@@ -34,7 +34,7 @@ const TOUCH: Record<FieldGroup, string> = {
   identity: 'update person_identity set nickname = nickname returning person_id',
   about: 'update person_about set city = city returning person_id',
   heritage: 'update person_heritage set gotra = gotra returning person_id',
-  birthday: 'update person_birthday set birth_day = birth_day returning person_id',
+  birthday: 'update person_birthday set birth_day = birth_day, birth_time = birth_time, birth_place = birth_place returning person_id',
   personal: 'update person_personal set blood_group = blood_group returning person_id',
   contact: 'update person_contact set phone = phone returning person_id',
 };
@@ -191,7 +191,7 @@ describe('widening your own view by writing', () => {
         `select private.relation_of('${db.person('aditi')}', '${db.person('prakash')}')`,
         `select private.settle_claim('${NOBODY}')`,
         `select private.undo_relative('${db.person('prakash')}', null)`,
-        `select private.add_relative_core(true, '${db.person('aditi')}', 'child', 'X', '', 'o', null, false, null, null, null, true)`,
+        `select private.add_relative_core(true, '${db.person('aditi')}', 'child', 'X', '', 'o', null, false, null, null, null, true, null)`,
       ]) {
         expect((await db.refused(q, sql)).code, sql).toBe(DENIED);
       }

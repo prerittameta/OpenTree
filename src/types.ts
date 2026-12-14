@@ -17,6 +17,10 @@ export interface Person {
   gender: Gender;
   /** YYYY, YYYY-MM or YYYY-MM-DD. Elders often only have a year. */
   birthDate?: string;
+  /** Clock time of birth as HH:MM, shared with the day and month of birth. */
+  birthTime?: string;
+  /** Where they were born, shared with the day and month of birth. */
+  birthPlace?: string;
   /** MM-DD, on a tree from the server when the day is shared with the viewer and the year is not. */
   birthday?: string;
   deathDate?: string;

@@ -72,7 +72,7 @@ export function seedSql(data: TreeData): string {
       `update public.person_heritage set gotra = ${lit(p.gotra)}, kuldevta = ${lit(p.kuldevta)}, native_village = ${lit(p.nativeVillage)}, ` +
         `rashi = ${lit(p.rashi)}, nakshatra = ${lit(p.nakshatra)} where person_id = ${id}`,
     );
-    run(`update public.person_birthday set birth_month = ${lit(born.month)}, birth_day = ${lit(born.day)} where person_id = ${id}`);
+    run(`update public.person_birthday set birth_month = ${lit(born.month)}, birth_day = ${lit(born.day)}, birth_time = ${lit(p.birthTime)}, birth_place = ${lit(p.birthPlace)} where person_id = ${id}`);
     run(`update public.person_personal set birth_year = ${lit(born.year)}, blood_group = ${lit(p.bloodGroup)} where person_id = ${id}`);
     run(
       `update public.person_contact set phone = ${lit(p.phone)}, email = ${lit(p.email)}, whatsapp = ${lit(p.whatsapp)}, ` +

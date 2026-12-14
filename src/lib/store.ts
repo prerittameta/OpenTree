@@ -87,6 +87,8 @@ export interface NewRelative {
   deceased?: boolean;
   /** For a partner: false when the two are together and not married. */
   married?: boolean;
+  /** For a partner: children with one parent by birth who are also this partner's children. */
+  parentOf?: string[];
 }
 
 /** Adds a relative of `baseId`. Returns the new data and the new person's id, or null when it cannot be done. */
@@ -114,6 +116,8 @@ export function addRelative(data: TreeData, kind: RelativeKind, baseId: string, 
     person.parents = [...base.parents];
   } else if (kind === 'partner') {
     unions = [...unions, { id: newId('u'), a: base.id, b: person.id }];
+    const kids = new Set(draft.parentOf ?? []);
+    people = people.map((p) => (kids.has(p.id) && p.parents.length === 1 && p.parents[0] === base.id ? { ...p, parents: [...p.parents, person.id] } : p));
   } else {
     if (base.parents.length >= 2) return null;
     if (base.parents.length === 1) unions = [...unions, { id: newId('u'), a: base.parents[0], b: person.id }];

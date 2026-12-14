@@ -33,6 +33,11 @@ export const TERMS: Record<string, Term> = {
   'F.F.M': ['परदादी', 'Pardadi', 'great-grandmother'],
   'M.F.F': ['परनाना', 'Parnana', 'great-grandfather'],
   'M.F.M': ['परनानी', 'Parnani', 'great-grandmother'],
+  // A grandparent whose gender is not recorded, which an ancestor's spouse can be.
+  'F.P': ['दादा / दादी', 'Dada / Dadi', 'grandparent'],
+  'M.P': ['नाना / नानी', 'Nana / Nani', 'grandparent'],
+  'F.F.P': ['परदादा / परदादी', 'Pardada / Pardadi', 'great-grandparent'],
+  'M.F.P': ['परनाना / परनानी', 'Parnana / Parnani', 'great-grandparent'],
 
   'F.B': ['ताऊ / चाचा', 'Tau / Chacha', 'uncle'],
   'F.B+': ['ताऊ', 'Tau', 'uncle'],

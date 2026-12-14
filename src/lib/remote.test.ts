@@ -61,6 +61,8 @@ describe('loading the tree from the database', () => {
           expect(p.phone).toBe(sees(db.data, g, viewer, real, 'contact') ? real.phone : undefined);
           expect(p.gotra).toBe(sees(db.data, g, viewer, real, 'heritage') ? real.gotra : undefined);
           expect(p.bloodGroup).toBe(sees(db.data, g, viewer, real, 'personal') ? real.bloodGroup : undefined);
+          expect(p.birthTime, `${viewer} sees ${real.id} birth time`).toBe(sees(db.data, g, viewer, real, 'birthday') ? real.birthTime : undefined);
+          expect(p.birthPlace, `${viewer} sees ${real.id} birth place`).toBe(sees(db.data, g, viewer, real, 'birthday') ? real.birthPlace : undefined);
           expect(p.gender).toBe(real.gender);
 
           // The year of birth and the day arrive separately.

@@ -166,6 +166,12 @@ export function testTree(): TestTree {
     { id: 'kapoor', name: 'Kapoor', color: 'marigold', admins: ['k_raj'] },
   );
   data.links.push(['gupta', 'mishra'], ['kapoor', 'verma']);
+
+  // Everyone but a few gets a time and a place of birth, so that the comparison has something to hide.
+  data.people.forEach((p, i) => {
+    if (i % 5 !== 3) p.birthTime ??= `${String((i * 7) % 24).padStart(2, '0')}:${String((i * 13) % 60).padStart(2, '0')}`;
+    if (i % 4 !== 1) p.birthPlace ??= `${p.given}'s birthplace`;
+  });
   return data;
 }
 
@@ -339,7 +345,9 @@ export async function openDb(): Promise<Db> {
     await run('update person_heritage set gotra = $2, kuldevta = $3, native_village = $4, rashi = $5, nakshatra = $6 where person_id = $1', [
       id, p.gotra ?? null, p.kuldevta ?? null, p.nativeVillage ?? null, p.rashi ?? null, p.nakshatra ?? null,
     ]);
-    await run('update person_birthday set birth_month = $2, birth_day = $3 where person_id = $1', [id, born.month, born.day]);
+    await run('update person_birthday set birth_month = $2, birth_day = $3, birth_time = $4, birth_place = $5 where person_id = $1', [
+      id, born.month, born.day, p.birthTime ?? null, p.birthPlace ?? null,
+    ]);
     await run('update person_personal set birth_year = $2, blood_group = $3 where person_id = $1', [id, born.year, p.bloodGroup ?? null]);
     await run('update person_contact set phone = $2, email = $3, whatsapp = $4, instagram = $5, facebook = $6, linkedin = $7 where person_id = $1', [
       id, p.phone ?? null, p.email ?? null, p.whatsapp ?? null, p.instagram ?? null, p.facebook ?? null, p.linkedin ?? null,

@@ -1,4 +1,4 @@
-import { TERMS, WORDS } from '../data/kinshipTerms';
+import { TERMS, WORDS, type Term } from '../data/kinshipTerms';
 import type { Lang } from '../types';
 import { elderOf, pairKey, type Graph } from './graph';
 
@@ -153,7 +153,7 @@ function build(g: Graph, seen: Map<string, Hop | null>, from: string, to: string
   const { descEn, descHi } = describe(steps);
   const exact = steps.map((s) => s.code + s.age).join('.');
   const plain = steps.map((s) => s.code).join('.');
-  const term = TERMS[exact] ?? TERMS[plain];
+  const term = TERMS[exact] ?? TERMS[plain] ?? ancestorsSpouse(steps);
   const ordered = spouseWords(g, from, to);
 
   return {
@@ -169,6 +169,20 @@ function build(g: Graph, seen: Map<string, Hop | null>, from: string, to: string
     descEn,
     descHi,
   };
+}
+
+/**
+ * The husband or wife of a grandparent or further ancestor who is not an ancestor of the
+ * viewer reads as the ancestor of that generation: father's father's wife is दादी, mother's
+ * father's wife is नानी, and the husbands likewise. A parent's own spouse is left to the
+ * step-parent names (F.W, M.H), so this starts at the second step.
+ */
+function ancestorsSpouse(steps: KinStep[]): Term | undefined {
+  if (steps.length < 3) return undefined;
+  const last = steps[steps.length - 1].code;
+  const as = last === 'H' ? 'F' : last === 'W' ? 'M' : last === 'E' ? 'P' : '';
+  if (!as || !steps.slice(0, -1).every((s) => s.code === 'F' || s.code === 'M' || s.code === 'P')) return undefined;
+  return TERMS[[...steps.slice(0, -2).map((s) => s.code), as].join('.')];
 }
 
 /** "First wife", "Partner" or "Former wife" when the couple's record says so. */

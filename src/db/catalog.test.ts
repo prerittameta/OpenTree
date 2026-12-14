@@ -31,7 +31,7 @@ const UPDATABLE: Record<string, string[]> = {
   person_identity: ['death_date', 'deceased', 'given', 'maiden_name', 'native_name', 'nickname', 'photo', 'surname'],
   person_about: ['bio', 'city', 'occupation'],
   person_heritage: ['gotra', 'kuldevta', 'nakshatra', 'native_village', 'rashi'],
-  person_birthday: ['birth_day', 'birth_month'],
+  person_birthday: ['birth_day', 'birth_month', 'birth_place', 'birth_time'],
   person_personal: ['birth_year', 'blood_group'],
   person_contact: ['email', 'facebook', 'instagram', 'linkedin', 'phone', 'whatsapp'],
 };

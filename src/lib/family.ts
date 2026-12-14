@@ -88,6 +88,10 @@ const NOT_ALLOWED: Record<Action, string> = {
   load: 'This could not be read just now. Try again in a little while.',
 };
 
+const THREE_PARENTS = 'Bringing this person back would give someone three parents by birth.';
+const THREE_PARENTS_WORDS =
+  'This person cannot be brought back, because someone they are a parent of already has two other parents by birth. Remove one of those first.';
+
 /** The one sentence the database words for people, which the screens say in their own terms. */
 const LAST_ADMIN = 'A family needs an admin. Make someone else an admin first.';
 const LAST_ADMIN_WORDS =
@@ -102,6 +106,7 @@ export function explainAction(error: unknown, action: Action): string {
     if (error.code === 'network') return 'Could not reach the server. Check your connection and try again.';
     if (error.code === '42501') return NOT_ALLOWED[action];
     if (error.code === '22023' && error.message === LAST_ADMIN) return LAST_ADMIN_WORDS;
+    if (error.code === '22023' && error.message === THREE_PARENTS && action === 'restore') return THREE_PARENTS_WORDS;
   }
   return 'Something went wrong and nothing was changed. Try again in a little while.';
 }

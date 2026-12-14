@@ -5,7 +5,7 @@ import type { FieldGroup, Gender, Lang, Person, TreeData, Visibility } from '../
 import { ageOf, birthdayOf, dayMonthOf, fullName, isDeceased, siblingsOf, yearOf, type Graph } from '../lib/graph';
 import { shortLabel, type Kinship } from '../lib/kinship';
 import { GROUP_LABEL, LEVEL_LABEL, LEVELS, canEdit, canSee, levelFor } from '../lib/privacy';
-import { dateParts } from '../lib/remote';
+import { dateParts, storedTime } from '../lib/remote';
 import type { NewRelative, RelativeKind } from '../lib/store';
 import { ringColors } from '../lib/theme';
 import { FamilyShapes, HoldNote } from './FamilyShapes';
@@ -42,7 +42,7 @@ interface Props {
 
 type TextField = keyof Pick<
   Person,
-  | 'given' | 'surname' | 'maidenName' | 'nativeName' | 'nickname' | 'birthDate' | 'deathDate'
+  | 'given' | 'surname' | 'maidenName' | 'nativeName' | 'nickname' | 'birthDate' | 'birthTime' | 'birthPlace' | 'deathDate'
   | 'occupation' | 'city' | 'bio' | 'gotra' | 'kuldevta' | 'nativeVillage' | 'rashi' | 'nakshatra'
   | 'bloodGroup' | 'phone' | 'whatsapp' | 'email' | 'instagram' | 'facebook' | 'linkedin'
 >;
@@ -74,7 +74,11 @@ const FIELDS: Record<FieldGroup, FieldSpec[]> = {
     { key: 'rashi', label: 'Rashi' },
     { key: 'nakshatra', label: 'Nakshatra' },
   ],
-  birthday: [{ key: 'birthDate', label: 'Date of birth', hint: '1962 or 1962-08-15' }],
+  birthday: [
+    { key: 'birthDate', label: 'Date of birth', hint: '1962 or 1962-08-15' },
+    { key: 'birthTime', label: 'Time of birth', hint: '05:30, on a 24-hour clock' },
+    { key: 'birthPlace', label: 'Place of birth', hint: 'Town or city' },
+  ],
   personal: [{ key: 'bloodGroup', label: 'Blood group', hint: 'B+' }],
   contact: [
     { key: 'phone', label: 'Phone', hint: '+91 …' },
@@ -207,6 +211,7 @@ export function ProfilePanel(props: Props) {
     const save = async () => {
       if (!draft.given.trim()) return setError(['Add a first name to save.']);
       if (draft.birthDate?.trim() && !dateParts(draft.birthDate)) return setError(['Write the date of birth as 1962 or 1962-08-15.']);
+      if (draft.birthTime?.trim() && !storedTime(draft.birthTime)) return setError(['Write the time of birth as 05:30, on a 24-hour clock.']);
       if (draft.deathDate?.trim() && !dateParts(draft.deathDate)) return setError(['Write the date of passing as 2009 or 2009-11-18.']);
       const clean: Person = { ...draft };
       const bag = clean as unknown as Record<string, string | undefined>;
@@ -274,7 +279,7 @@ export function ProfilePanel(props: Props) {
           ) : group === 'birthday' && !sees('personal') ? (
             <p key={group} className="locked">
               <Icon name="lock" size={15} />
-              {GROUP_LABEL[group]}: only someone who can also see {person.given || 'this person'}’s year of birth can change the date.
+              {GROUP_LABEL[group]}: only someone who can also see {person.given || 'this person'}’s year of birth can change the date, time or place.
             </p>
           ) : (
             <fieldset key={group} className="edit-group">
@@ -445,7 +450,12 @@ export function ProfilePanel(props: Props) {
             person.rashi && <Row key="r" label="Rashi">{person.rashi}</Row>,
             person.nakshatra && <Row key="n" label="Nakshatra">{person.nakshatra}</Row>,
           ])}
-        {named && section('birthday', [dayMonth && <Row key="b" label="Birthday">{dayMonth}</Row>])}
+        {named &&
+          section('birthday', [
+            dayMonth && <Row key="b" label="Birthday">{dayMonth}</Row>,
+            person.birthTime && <Row key="t" label="Time of birth">{person.birthTime}</Row>,
+            person.birthPlace && <Row key="p" label="Place of birth">{person.birthPlace}</Row>,
+          ])}
         {named &&
           section('personal', [
             birthYear && <Row key="y" label={isDeceased(person) ? 'Born' : 'Born in'}>{birthYear}{age !== null && (isDeceased(person) ? `, lived ${age} years` : `, ${age} years old`)}</Row>,
@@ -644,6 +654,9 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
   const [birthDate, setBirthDate] = useState('');
   const [deceased, setDeceased] = useState(false);
   const [married, setMarried] = useState(true);
+  // Children of this person who have no other parent yet: a new partner is most likely theirs too.
+  const lone = kind === 'partner' ? (graph.children.get(person.id) ?? []).filter((id) => (graph.parents.get(id) ?? []).length === 1) : [];
+  const [alsoParentOf, setAlsoParentOf] = useState<string[]>(lone);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
 
@@ -667,6 +680,7 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
           birthDate: birthDate.trim() || undefined,
           deceased,
           married: kind === 'partner' ? married : undefined,
+          parentOf: kind === 'partner' && lone.length ? alsoParentOf.filter((id) => lone.includes(id)) : undefined,
         });
         if (refused) {
           setError(refused);
@@ -722,6 +736,22 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
             <input type="checkbox" checked={married} onChange={(e) => setMarried(e.target.checked)} />
             <span>Married</span>
           </label>
+        )}
+        {lone.length > 0 && (
+          <fieldset className="edit-group">
+            <legend>Also the {gender === 'f' ? 'mother' : gender === 'm' ? 'father' : 'parent'} of</legend>
+            {lone.map((id) => (
+              <label key={id} className="check">
+                <input
+                  type="checkbox"
+                  checked={alsoParentOf.includes(id)}
+                  onChange={(e) => setAlsoParentOf((list) => (e.target.checked ? [...list, id] : list.filter((x) => x !== id)))}
+                />
+                <span>{nameOf(id)}</span>
+              </label>
+            ))}
+            <p className="hint">Untick a child of an earlier marriage, or one born outside this one.</p>
+          </fieldset>
         )}
         <label className="check">
           <input type="checkbox" checked={deceased} onChange={(e) => setDeceased(e.target.checked)} />

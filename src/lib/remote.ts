@@ -35,6 +35,7 @@ const TEXT_COLUMNS: [group: FieldGroup, field: keyof Person, column: string][] =
   ['about', 'occupation', 'occupation'],
   ['about', 'city', 'city'],
   ['about', 'bio', 'bio'],
+  ['birthday', 'birthPlace', 'birth_place'],
   ['heritage', 'gotra', 'gotra'],
   ['heritage', 'kuldevta', 'kuldevta'],
   ['heritage', 'nativeVillage', 'native_village'],
@@ -78,6 +79,19 @@ export function dateParts(value: string | undefined): DateParts | null {
   const day = m[3] === undefined ? undefined : +m[3];
   if (year < 1 || (month !== undefined && (month < 1 || month > 12)) || (day !== undefined && (day < 1 || day > 31))) return null;
   return { year, month, day };
+}
+
+/** The time of day the table holds, 05:30:00, as the app writes it, 05:30. */
+function birthTimeOf(value: unknown): string | undefined {
+  const m = /^(\d{2}):(\d{2})/.exec(typeof value === 'string' ? value : '');
+  return m ? `${m[1]}:${m[2]}` : undefined;
+}
+
+/** A time of day written 5:30 or 05:30, as the database takes it. Null when it is not one. */
+export function storedTime(value: string | undefined): string | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec((value ?? '').trim());
+  if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  return `${pad(+m[1])}:${m[2]}`;
 }
 
 /** A date the way the tables keep it: 1962, 1962-08 or 1962-08-15, with two digits for month and day. */
@@ -139,6 +153,10 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
         if (value !== undefined && (field !== 'photo' || isPhoto(value))) bag[field] = value;
       }
     }
+  }
+  for (const row of birthday) {
+    const time = birthTimeOf(row.birth_time);
+    if (time) person(row.person_id)!.birthTime = time;
   }
   for (const row of identity) {
     const p = person(row.person_id);
@@ -237,6 +255,9 @@ export const DATABASE_WORDS = new Set([
   'The other parent must be a partner of this person.',
   'Add a parent first, then siblings can be added.',
   'A person can have at most two parents by birth.',
+  'These children cannot be given another parent here.',
+  'Children can only be named when adding a partner.',
+  'Bringing this person back would give someone three parents by birth.',
   'Say whether the two are married or partners.',
   'A couple that has parted cannot be brought back together here.',
   'A family always knows who its own members are.',
@@ -309,6 +330,8 @@ export async function savePerson(store: Store, before: Person, after: Person): P
     }
   }
 
+  if (!sameText(before.birthTime, after.birthTime)) set('birthday', 'birth_time', storedTime(after.birthTime));
+
   if (before.gender !== after.gender) {
     await attempt('Gender', () => store.change('people', 'id', after.id, { gender: after.gender }));
   }
@@ -319,7 +342,7 @@ export async function savePerson(store: Store, before: Person, after: Person): P
       group === 'identity' && passing
         ? `Only someone who can see ${who}’s age and blood group can record that they have passed away.`
         : group === 'birthday'
-          ? 'Only someone who can also see the year of birth can change the birthday.'
+          ? 'Only someone who can also see the year of birth can change the birthday, or its time and place.'
           : undefined;
     await attempt(GROUP_LABEL[group], () => store.change(GROUP_TABLE[group], 'person_id', after.id, values), notAllowed);
   }
@@ -346,6 +369,7 @@ export async function addRelative(store: Store, kind: RelativeKind, baseId: stri
   const args: Row = { base_id: baseId, kind, given: draft.given.trim(), surname: draft.surname.trim(), gender: draft.gender };
   if (kind === 'child' && draft.otherParentId) args.other_parent_id = draft.otherParentId;
   if (kind === 'partner') args.married = draft.married !== false;
+  if (kind === 'partner' && draft.parentOf?.length) args.parent_of = draft.parentOf;
   if (draft.deceased) args.deceased = true;
   if (born) {
     args.birth_year = born.year;
@@ -361,6 +385,7 @@ export async function askToAddRelative(store: Store, kind: RelativeKind, baseId:
   const args: Row = { base_id: baseId, kind, given: draft.given.trim(), surname: draft.surname.trim(), gender: draft.gender };
   if (kind === 'child' && draft.otherParentId) args.other_parent_id = draft.otherParentId;
   if (kind === 'partner') args.married = draft.married !== false;
+  if (kind === 'partner' && draft.parentOf?.length) args.parent_of = draft.parentOf;
   if (draft.deceased) args.deceased = true;
   if (born) {
     args.birth_year = born.year;

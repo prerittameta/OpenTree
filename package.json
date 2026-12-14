@@ -15,6 +15,9 @@
     "two-accounts": "node scripts/two-accounts.mjs"
   },
   "dependencies": {
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/browser": "^7.0.5",
+    "@capacitor/core": "^7.6.11",
     "@fontsource/mukta": "^5.3.1",
     "@fontsource/tiro-devanagari-hindi": "^5.3.1",
     "@supabase/supabase-js": "^2.120.0",

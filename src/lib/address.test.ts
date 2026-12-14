@@ -36,6 +36,10 @@ describe('reading an address', () => {
     }
   });
 
+  it('reads a path that starts with two slashes as a path, never as a host', () => {
+    for (const location of ['//evil.example/home', '//x/sign-in', `//x/tree/${ID}`, '/\\evil.example/home']) expect(parseLocation(location), location).toEqual({ page: 'missing' });
+  });
+
   it('writes an address back as the same path', () => {
     const pages: Address[] = [{ page: 'start' }, { page: 'sign-in', next: null }, { page: 'home' }, { page: 'tree', id: ID }, { page: 'static', path: '/about/' }];
     for (const page of pages) expect(parseLocation(addressPath(page))).toEqual(page);

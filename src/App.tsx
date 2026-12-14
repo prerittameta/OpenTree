@@ -168,6 +168,12 @@ function Home(props: HomeProps) {
     load().catch(() => undefined);
   };
 
+  // An account in no tree has none to open, so a tree's address leads it to the home, where it can start one.
+  const toHome = loaded.step === 'nobody' && props.address.page === 'tree';
+  useEffect(() => {
+    if (toHome) go(addressPath(HOME), { replace: true });
+  }, [toHome]);
+
   if (loaded.step === 'loading') return <Waiting>Getting your family tree…</Waiting>;
   if (loaded.step === 'failed') return <LoadFailed account={account} offline={loaded.offline} onRetry={retry} onSignOut={props.onSignOut} />;
   if (loaded.step === 'nobody') return <StartScreen store={backend} account={account} onStarted={retry} onRetry={retry} onSignOut={props.onSignOut} />;

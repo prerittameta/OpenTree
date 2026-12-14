@@ -77,9 +77,10 @@ export function parseNext(raw: string | null | undefined): Wanted | null {
 
 /** Reads the path and the query of the browser's address, such as `/sign-in?next=%2Fhome`. */
 export function parseLocation(location: string): Address {
-  const url = new URL(location, 'https://app.invalid');
-  const address = parsePath(url.pathname);
-  return address.page === 'sign-in' ? { page: 'sign-in', next: parseNext(url.searchParams.get('next')) } : address;
+  // Split by hand: handed to `new URL`, a path that starts with // would be read as a host.
+  const q = location.indexOf('?');
+  const address = parsePath(q < 0 ? location : location.slice(0, q));
+  return address.page === 'sign-in' ? { page: 'sign-in', next: parseNext(new URLSearchParams(q < 0 ? '' : location.slice(q)).get('next')) } : address;
 }
 
 /** The path of a page that needs someone signed in. Built from its parts, never from text that came in. */

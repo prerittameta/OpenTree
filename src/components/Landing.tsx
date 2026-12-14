@@ -119,7 +119,7 @@ function Person({ x, y, r, initial, name, tone, wait }: { x: number; y: number; 
       <text x={x} y={y + 4} textAnchor="middle" className={`sample-initial is-${tone}`}>
         {initial}
       </text>
-      <text x={x} y={y + r + 16} textAnchor="middle" className="sample-name">
+      <text x={x} y={y + r + 18} textAnchor="middle" className="sample-name">
         {name}
       </text>
     </g>
@@ -137,47 +137,54 @@ function Knot({ x, y }: { x: number; y: number }) {
 function SampleFamily() {
   return (
     <div className="landing-draw">
-      <svg className="landing-tree" viewBox="0 0 560 460" role="img" aria-label="A drawn Sharma and Mishra family of three generations">
+      <svg className="landing-tree" viewBox="0 0 860 470" role="img" aria-label="A drawn Sharma and Mishra family of three generations">
+        {/*
+          Spine x=280. Each knot is the midpoint of its spouse line. The wife label
+          sits just above that line, beside the knot, clear of the drop to Kabir.
+          Names are in the band under each circle; drops stay in the gaps.
+        */}
         <g className="landing-lines" fill="none">
-          <path className="landing-branch" d="M114 52 H246" />
-          <path className="landing-branch wait-1" d="M170 68 V118 H85 V144 M170 118 H236 V144 M170 118 H396 V144" />
-          <path className="landing-branch wait-1" d="M52 160 H118 M200 160 H272 M360 160 H432" />
-          <path className="landing-branch wait-2" d="M85 175 V274 M236 175 V228 H200 V274 M396 175 V228 H390 V276 M396 228 H480 V276" />
-          <path className="landing-branch wait-3" d="M200 306 H310 M255 322 V385" />
-          <path className="landing-branch is-far" d="M500 66 V146" />
+          <path className="landing-branch" d="M231 36 H329" />
+          <path className="landing-branch wait-1" d="M280 36 V172 M280 118 H88 V172 M280 118 H545 V172" />
+          <path className="landing-branch wait-1" d="M62 172 H114 M249 172 H311 M514 172 H576" />
+          <path className="landing-branch is-far" d="M694 172 H756" />
+          <path className="landing-branch wait-2" d="M88 172 V298 M280 172 V312 M545 172 V248 H500 V298 M545 248 H590 V298" />
+          <path className="landing-branch wait-2" d="M179 312 H381" />
+          <path className="landing-branch wait-3" d="M280 312 V407" />
         </g>
-        <g className="landing-person wait-0">
-          <g className="landing-garland">
-            <path d="M108 18 q22 16 44 0" fill="none" stroke="var(--garland-deep)" strokeWidth="2.5" />
-            <circle cx="116" cy="30" r="4" fill="var(--garland-bright)" />
-            <circle cx="130" cy="36" r="4.5" fill="var(--garland-deep)" />
-            <circle cx="144" cy="30" r="4" fill="var(--garland-bright)" />
-          </g>
-        </g>
-        <Person x={130} y={52} r={16} initial="रा" name="Ramprasad" tone="clay" wait={0} />
-        <Person x={230} y={52} r={16} initial="सा" name="Savitri" tone="gold" wait={0} />
-        <Knot x={170} y={52} />
-        <Person x={52} y={160} r={15} initial="म" name="Mahesh" tone="gold" wait={1} />
-        <Person x={118} y={160} r={15} initial="क" name="Kamla" tone="teal" wait={1} />
-        <Knot x={85} y={160} />
-        <Person x={200} y={160} r={15} initial="सु" name="Suresh" tone="peacock" wait={1} />
-        <Person x={272} y={160} r={15} initial="मी" name="Meena" tone="teal" wait={1} />
-        <Knot x={236} y={160} />
-        <Person x={360} y={160} r={15} initial="दि" name="Dinesh" tone="gold" wait={1} />
-        <Person x={432} y={160} r={15} initial="अ" name="Anita" tone="peacock" wait={1} />
-        <Knot x={396} y={160} />
-        <Person x={85} y={290} r={14} initial="आ" name="Aditi" tone="clay" wait={2} />
-        <Person x={200} y={290} r={16} initial="अ" name="Arjun" tone="peacock" wait={2} />
-        <Person x={310} y={290} r={16} initial="इ" name="Ishita" tone="teal" wait={2} />
-        <Knot x={255} y={290} />
-        <text className="sample-rel" x={255} y={268} textAnchor="middle">
+        <Person x={215} y={36} r={16} initial="रा" name="Ramprasad" tone="clay" wait={0} />
+        <Person x={345} y={36} r={16} initial="सा" name="Savitri" tone="gold" wait={0} />
+        <Knot x={280} y={36} />
+        <Person x={48} y={172} r={14} initial="म" name="Mahesh" tone="gold" wait={1} />
+        <Person x={128} y={172} r={14} initial="क" name="Kamla" tone="teal" wait={1} />
+        <Knot x={88} y={172} />
+        <Person x={235} y={172} r={14} initial="सु" name="Suresh" tone="peacock" wait={1} />
+        <Person x={325} y={172} r={14} initial="मी" name="Meena" tone="teal" wait={1} />
+        <Knot x={280} y={172} />
+        <Person x={500} y={172} r={14} initial="दि" name="Dinesh" tone="gold" wait={1} />
+        <Person x={590} y={172} r={14} initial="अ" name="Anita" tone="peacock" wait={1} />
+        <Knot x={545} y={172} />
+        <Person x={680} y={172} r={14} initial="वि" name="Vikram" tone="teal" wait={2} />
+        <Person x={770} y={172} r={14} initial="प्र" name="Prakash" tone="teal" wait={1} />
+        <Person x={88} y={312} r={14} initial="आ" name="Aditi" tone="clay" wait={2} />
+        <Person x={165} y={312} r={14} initial="अ" name="Arjun" tone="peacock" wait={2} />
+        <Person x={395} y={312} r={14} initial="इ" name="Ishita" tone="teal" wait={2} />
+        <Knot x={280} y={312} />
+        <text className="sample-rel" x={296} y={305} textAnchor="start" dominantBaseline="middle">
           पत्नी / Wife
         </text>
-        <Person x={390} y={290} r={14} initial="रो" name="Rohit" tone="gold" wait={2} />
-        <Person x={480} y={290} r={14} initial="प्रि" name="Priya" tone="peacock" wait={2} />
-        <Person x={500} y={52} r={14} initial="प्र" name="Prakash" tone="teal" wait={1} />
-        <Person x={500} y={160} r={14} initial="वि" name="Vikram" tone="teal" wait={2} />
-        <Person x={255} y={400} r={15} initial="क" name="Kabir" tone="gold" wait={3} />
+        <Person x={500} y={312} r={14} initial="रो" name="Rohit" tone="gold" wait={2} />
+        <Person x={590} y={312} r={14} initial="प्रि" name="Priya" tone="peacock" wait={2} />
+        <Person x={280} y={420} r={13} initial="क" name="Kabir" tone="gold" wait={3} />
+        {/* Nested svg so the sway pivots on the garland, not the whole tree. */}
+        <svg className="landing-garland" x="202" y="43" width="26" height="16" viewBox="0 0 26 16" aria-hidden="true">
+          <path d="M5.5 6 A8 8 0 0 1 20.5 6" fill="none" stroke="var(--garland-deep)" strokeWidth="2.2" />
+          <circle cx="5.5" cy="6" r="4.2" fill="var(--garland-bright)" />
+          <circle cx="9.2" cy="8.2" r="4" fill="var(--garland-deep)" />
+          <circle cx="13" cy="9" r="4.6" fill="var(--garland-bright)" />
+          <circle cx="16.8" cy="8.2" r="4" fill="var(--garland-deep)" />
+          <circle cx="20.5" cy="6" r="4.2" fill="var(--garland-bright)" />
+        </svg>
       </svg>
     </div>
   );

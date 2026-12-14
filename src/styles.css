@@ -2353,6 +2353,8 @@ a.button {
 
 .landing-main {
   flex: 1;
+  min-width: 0;
+  width: 100%;
 }
 
 .landing-hero {
@@ -2360,7 +2362,7 @@ a.button {
   margin: 0 auto;
   padding: 12px 28px 8px;
   display: grid;
-  grid-template-columns: minmax(260px, 0.9fr) minmax(520px, 1.15fr);
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.15fr);
   gap: 20px;
   align-items: center;
 }
@@ -2399,6 +2401,11 @@ a.button {
   margin: 4px 0 0;
 }
 
+.landing-copy,
+.landing-draw {
+  min-width: 0;
+}
+
 .landing-draw {
   overflow-x: auto;
 }
@@ -2413,8 +2420,8 @@ a.button {
   stroke: var(--family-marigold-text);
   stroke-width: 2;
   stroke-linecap: round;
-  stroke-dasharray: 280;
-  stroke-dashoffset: 280;
+  stroke-dasharray: 900;
+  stroke-dashoffset: 900;
   animation: landing-draw 1.15s ease forwards;
 }
 
@@ -2462,7 +2469,8 @@ a.button {
 }
 
 .landing-garland {
-  transform-box: fill-box;
+  overflow: visible;
+  transform-box: view-box;
   transform-origin: center top;
   animation: landing-sway 3.8s ease-in-out 2.2s infinite;
 }
@@ -2477,9 +2485,9 @@ a.button {
   fill: var(--text);
 }
 
-.sample-rel {
+.landing-tree .sample-rel {
   fill: var(--relation);
-  font-size: 12px;
+  font-size: 10px;
 }
 
 .sample-initial {
@@ -2596,7 +2604,7 @@ a.button {
 
   .landing-hero,
   .landing-points {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .landing-copy h1 {

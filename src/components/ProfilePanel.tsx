@@ -5,9 +5,10 @@ import type { FieldGroup, Gender, Lang, Person, TreeData, Visibility } from '../
 import { ageOf, birthdayOf, dayMonthOf, fullName, isDeceased, siblingsOf, yearOf, type Graph } from '../lib/graph';
 import { shortLabel, type Kinship } from '../lib/kinship';
 import { GROUP_LABEL, LEVEL_LABEL, LEVELS, canEdit, canSee, levelFor } from '../lib/privacy';
-import { dateParts, storedTime } from '../lib/remote';
+import { storedTime } from '../lib/remote';
 import type { NewRelative, RelativeKind } from '../lib/store';
 import { ringColors } from '../lib/theme';
+import { DateField } from './DateField';
 import { FamilyShapes, HoldNote } from './FamilyShapes';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
@@ -75,7 +76,7 @@ const FIELDS: Record<FieldGroup, FieldSpec[]> = {
     { key: 'nakshatra', label: 'Nakshatra' },
   ],
   birthday: [
-    { key: 'birthDate', label: 'Date of birth', hint: '1962 or 1962-08-15' },
+    { key: 'birthDate', label: 'Date of birth' },
     { key: 'birthTime', label: 'Time of birth', hint: '05:30, on a 24-hour clock' },
     { key: 'birthPlace', label: 'Place of birth', hint: 'Town or city' },
   ],
@@ -160,6 +161,8 @@ export function ProfilePanel(props: Props) {
   const [saving, setSaving] = useState(false);
   /** The last save went through in part: some groups were stored and some refused. */
   const [partly, setPartly] = useState(false);
+  /** False while a date box holds text that is not a full date and not the untouched legacy value. */
+  const [datesOk, setDatesOk] = useState({ birth: true, death: true });
 
   const viewer = graph.byId.get(viewerId);
   const isSelf = viewerId === person.id;
@@ -210,9 +213,9 @@ export function ProfilePanel(props: Props) {
     const setLevel = (group: FieldGroup, level: Visibility) => setDraft((d) => ({ ...d, visibility: { ...d.visibility, [group]: level } }));
     const save = async () => {
       if (!draft.given.trim()) return setError(['Add a first name to save.']);
-      if (draft.birthDate?.trim() && !dateParts(draft.birthDate)) return setError(['Write the date of birth as 1962 or 1962-08-15.']);
+      if (!datesOk.birth) return setError(['Write the date of birth as DD-MM-YYYY, or leave it empty.']);
       if (draft.birthTime?.trim() && !storedTime(draft.birthTime)) return setError(['Write the time of birth as 05:30, on a 24-hour clock.']);
-      if (draft.deathDate?.trim() && !dateParts(draft.deathDate)) return setError(['Write the date of passing as 2009 or 2009-11-18.']);
+      if (!datesOk.death) return setError(['Write the date of passing as DD-MM-YYYY, or leave it empty.']);
       const clean: Person = { ...draft };
       const bag = clean as unknown as Record<string, string | undefined>;
       for (const group of GROUPS) {
@@ -297,16 +300,29 @@ export function ProfilePanel(props: Props) {
               </label>
               {group === 'personal' && <p className="hint">Birth year and age follow this setting too.</p>}
 
-              {FIELDS[group].map((f) => (
-                <label key={f.key} className="field">
-                  <span>{f.label}</span>
-                  {f.long ? (
-                    <textarea rows={3} value={draft[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)} />
-                  ) : (
-                    <input type="text" value={draft[f.key] ?? ''} placeholder={f.hint} onChange={(e) => set(f.key, e.target.value)} />
-                  )}
-                </label>
-              ))}
+              {FIELDS[group].map((f) =>
+                f.key === 'birthDate' ? (
+                  <DateField
+                    key={f.key}
+                    label={f.label}
+                    value={draft.birthDate ?? ''}
+                    original={person.birthDate ?? ''}
+                    onChange={(stored, valid) => {
+                      setDatesOk((ok) => ({ ...ok, birth: valid }));
+                      if (valid) set('birthDate', stored);
+                    }}
+                  />
+                ) : (
+                  <label key={f.key} className="field">
+                    <span>{f.label}</span>
+                    {f.long ? (
+                      <textarea rows={3} value={draft[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)} />
+                    ) : (
+                      <input type="text" value={draft[f.key] ?? ''} placeholder={f.hint} onChange={(e) => set(f.key, e.target.value)} />
+                    )}
+                  </label>
+                ),
+              )}
 
               {group === 'identity' && (
                 <>
@@ -324,10 +340,15 @@ export function ProfilePanel(props: Props) {
                   </label>
                   {!mayRecordPassing && <p className="hint">Only someone who can see {person.given || 'this person'}’s age and blood group can record that they have passed away.</p>}
                   {isDeceased(draft) && (
-                    <label className="field">
-                      <span>Date of passing</span>
-                      <input type="text" value={draft.deathDate ?? ''} placeholder="2009 or 2009-11-18" onChange={(e) => set('deathDate', e.target.value)} />
-                    </label>
+                    <DateField
+                      label="Date of passing"
+                      value={draft.deathDate ?? ''}
+                      original={person.deathDate ?? ''}
+                      onChange={(stored, valid) => {
+                        setDatesOk((ok) => ({ ...ok, death: valid }));
+                        if (valid) set('deathDate', stored);
+                      }}
+                    />
                   )}
                 </>
               )}
@@ -343,7 +364,7 @@ export function ProfilePanel(props: Props) {
               ))}
             </div>
           )}
-          <button type="button" className="button" disabled={saving} onClick={() => { setDraft(person); setMode('view'); setError([]); setPartly(false); }}>
+          <button type="button" className="button" disabled={saving} onClick={() => { setDraft(person); setDatesOk({ birth: true, death: true }); setMode('view'); setError([]); setPartly(false); }}>
             {partly ? 'Done' : 'Cancel'}
           </button>
           <button type="button" className="button is-primary" disabled={saving} onClick={save}>
@@ -424,7 +445,7 @@ export function ProfilePanel(props: Props) {
             </button>
           )}
           {editable && (
-            <button type="button" className="button" onClick={() => { setDraft(person); setError([]); setMode('edit'); }}>
+            <button type="button" className="button" onClick={() => { setDraft(person); setDatesOk({ birth: true, death: true }); setError([]); setMode('edit'); }}>
               <Icon name="edit" /> Edit
             </button>
           )}
@@ -652,6 +673,7 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
   const [gender, setGender] = useState<Gender | ''>(kind === 'partner' ? opposite(person.gender) : kind === 'parent' ? opposite(otherParent?.gender) : '');
   const [other, setOther] = useState(partners[partners.length - 1] ?? '');
   const [birthDate, setBirthDate] = useState('');
+  const [birthOk, setBirthOk] = useState(true);
   const [deceased, setDeceased] = useState(false);
   const [married, setMarried] = useState(true);
   // Children of this person who have no other parent yet: a new partner is most likely theirs too.
@@ -668,7 +690,7 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
         if (adding) return;
         if (!given.trim()) return setError('Add a first name to continue.');
         if (!gender) return setError('Choose a gender to continue. It decides the relation names.');
-        if (birthDate.trim() && !dateParts(birthDate)) return setError('Write the date of birth as 1962 or 1962-08-15.');
+        if (!birthOk) return setError('Write the date of birth as DD-MM-YYYY, or leave it empty.');
         setAdding(true);
         setError('');
         // When it works, the panel moves on to the new relative and this form goes away.
@@ -727,10 +749,15 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
             </select>
           </label>
         )}
-        <label className="field">
-          <span>Date of birth, if you know it</span>
-          <input type="text" value={birthDate} placeholder="1962 or 1962-08-15" onChange={(e) => setBirthDate(e.target.value)} />
-        </label>
+        <DateField
+          label="Date of birth, if you know it"
+          value={birthDate}
+          original=""
+          onChange={(stored, valid) => {
+            setBirthOk(valid);
+            if (valid) setBirthDate(stored);
+          }}
+        />
         {kind === 'partner' && (
           <label className="check">
             <input type="checkbox" checked={married} onChange={(e) => setMarried(e.target.checked)} />

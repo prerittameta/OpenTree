@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { t, useLanguage } from '../lib/i18n';
+import { useEffect, useState } from 'react';
+import { t, useLanguage, type CopyKey } from '../lib/i18n';
 import type { SignIn } from '../lib/signin';
 import { THEME_SETTINGS, type ThemeSetting } from '../lib/theme';
 import { BrandMark } from './Icon';
@@ -69,11 +69,8 @@ export function Landing({ state, signIn, onPracticeLink, theme, onTheme, signInO
           <div className="landing-copy">
             <p className="landing-tag">{t(lang, 'landingTag')}</p>
             <h1>{t(lang, 'landingTitle')}</h1>
+            <RotatingLine />
             <p className="landing-lede">{t(lang, 'landingLede')}</p>
-            <ul className="landing-more">
-              <li>{t(lang, 'landingUncle')}</li>
-              <li>{t(lang, 'landingGarland')}</li>
-            </ul>
             <p className="landing-cta">
               <button type="button" className="bar-button is-accent" onClick={showSignIn}>
                 {t(lang, 'signIn')}
@@ -88,6 +85,7 @@ export function Landing({ state, signIn, onPracticeLink, theme, onTheme, signInO
             <div>
               <h2>{t(lang, 'forIndian')}</h2>
               <p>{t(lang, 'forIndianBody')}</p>
+              <p>{t(lang, 'forIndianMore')}</p>
             </div>
           </article>
           <article>
@@ -95,6 +93,7 @@ export function Landing({ state, signIn, onPracticeLink, theme, onTheme, signInO
             <div>
               <h2>{t(lang, 'privacyTitle')}</h2>
               <p>{t(lang, 'privacyBody')}</p>
+              <p>{t(lang, 'privacyMore')}</p>
             </div>
           </article>
           <article>
@@ -102,6 +101,7 @@ export function Landing({ state, signIn, onPracticeLink, theme, onTheme, signInO
             <div>
               <h2>{t(lang, 'linkTitle')}</h2>
               <p>{t(lang, 'linkBody')}</p>
+              <p>{t(lang, 'linkMore')}</p>
             </div>
           </article>
           <article>
@@ -109,6 +109,7 @@ export function Landing({ state, signIn, onPracticeLink, theme, onTheme, signInO
             <div>
               <h2>{t(lang, 'openTitle')}</h2>
               <p>{t(lang, 'openBody')}</p>
+              <p>{t(lang, 'openMore')}</p>
             </div>
           </article>
         </section>
@@ -130,6 +131,48 @@ export function Landing({ state, signIn, onPracticeLink, theme, onTheme, signInO
           onClose={() => setOpen(false)}
         />
       )}
+    </div>
+  );
+}
+
+const LANDING_LINES = ['landingLine1', 'landingLine2', 'landingLine3', 'landingLine4', 'landingLine5'] as const satisfies readonly CopyKey[];
+
+/** About five seconds on each line, then a slow crossfade. Reduced motion keeps the first line. */
+const LINE_MS = 5000;
+
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const apply = () => setReduced(query.matches);
+    apply();
+    query.addEventListener('change', apply);
+    return () => query.removeEventListener('change', apply);
+  }, []);
+  return reduced;
+}
+
+/**
+ * One line under the headline. Every line is stacked in the same grid cell so the
+ * tallest one holds the height and a shorter line does not shift the page.
+ */
+function RotatingLine() {
+  const { lang } = useLanguage();
+  const reduced = useReducedMotion();
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    if (reduced) return;
+    const timer = window.setInterval(() => setIndex((current) => (current + 1) % LANDING_LINES.length), LINE_MS);
+    return () => window.clearInterval(timer);
+  }, [reduced]);
+  const shown = reduced ? 0 : index;
+  return (
+    <div className="landing-rotate">
+      {LANDING_LINES.map((key, at) => (
+        <p key={key} className={at === shown ? 'is-on' : undefined} aria-hidden={at === shown ? undefined : true}>
+          {t(lang, key)}
+        </p>
+      ))}
     </div>
   );
 }

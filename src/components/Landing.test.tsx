@@ -30,7 +30,8 @@ describe('the page before signing in', () => {
   it('shows the landing at /, with the sample family and no sign-in dialog', () => {
     const html = page();
     expect(html).toContain('Your family, on your terms');
-    expect(html).toContain('A family tree that knows the names you use.');
+    expect(html).toContain('Your whole family, in one place.');
+    expect(html).toContain('Because &quot;uncle&quot; was never one word.');
     expect(html).toContain('Wife');
     expect(html).toContain('हिन्दी');
     expect(html).not.toContain('पत्नी / Wife');

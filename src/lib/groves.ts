@@ -33,8 +33,14 @@ export interface GroveCard {
   shape: GroveShape;
 }
 
+/** A branch is drawn with at most this many nodes, so a large generation does not become a count. */
+const NODES_PER_GENERATION = 3;
+
 export interface GroveShape {
-  /** How many people sit in each generation. Empty when the family sent nobody. */
+  /**
+   * Nodes drawn in each generation, oldest first, never more than three.
+   * A fuller branch means the generation has more people, not how many.
+   */
   rows: number[];
   /** One person, or none: drawn as a sapling rather than a trunk with branches. */
   sapling: boolean;
@@ -65,7 +71,7 @@ export function groveShape(data: TreeData, familyId: string): GroveShape {
   const height = Math.max(...gen.values());
   const rows = Array.from({ length: height + 1 }, () => 0);
   for (const row of gen.values()) rows[row] += 1;
-  return { rows, sapling: false };
+  return { rows: rows.map((n) => Math.min(n, NODES_PER_GENERATION)), sapling: false };
 }
 
 const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];

@@ -22,7 +22,7 @@ import {
 import { buildGraph } from '../lib/graph';
 import { groveCards, treesHeading, type GroveShape } from '../lib/groves';
 import { THEME_LABEL, THEME_SETTINGS, type ThemeSetting } from '../lib/theme';
-import { BrandMark } from './Icon';
+import { BrandMark, Icon } from './Icon';
 import { useAction } from './useAction';
 
 interface Props {
@@ -55,35 +55,27 @@ interface Desk {
   claim: Claim | null;
 }
 
-/** A small tree: one dot per person in a generation, oldest row at the top. One person is a sapling. */
+/** Trunk, one branch per generation, at most three nodes, with room between them. */
 function GroveMark({ shape, color }: { shape: GroveShape; color: string }) {
   const tone = color === 'teal' ? 'teal' : 'marigold';
-  if (shape.sapling || shape.rows.length <= 1) {
-    return (
-      <svg className={`grove-tree is-${tone}`} viewBox="0 0 100 88" aria-hidden="true">
-        <path d="M50 82 V56" fill="none" stroke="currentColor" strokeWidth="3" />
-        <circle cx="50" cy="44" r="10" fill="currentColor" />
-      </svg>
-    );
-  }
-  const rows = shape.rows;
-  const yOf = (i: number) => 16 + (i * 58) / Math.max(rows.length - 1, 1);
-  const dots = rows.flatMap((count, i) => {
-    const show = Math.min(count, 6);
-    return Array.from({ length: show }, (_, k) => ({
-      cx: 14 + ((k + 1) * 72) / (show + 1),
-      cy: yOf(i),
-      r: i === 0 ? 7 : 5.5,
-    }));
-  });
+  const rows = shape.sapling || shape.rows.length === 0 ? [1] : shape.rows;
+  const gap = 70 / Math.max(rows.length - 1, 1);
+  const radius = Math.min(7, gap * 0.36);
+  const yOf = (i: number) => 12 + (rows.length === 1 ? 28 : i * gap);
+  const spots = (count: number) => (count <= 1 ? [50] : count === 2 ? [36, 64] : [24, 50, 76]);
+  const nodes = rows.flatMap((count, i) => spots(count).map((cx) => ({ cx, cy: yOf(i), i })));
+  const top = nodes.filter((node) => node.i === 0);
+  const crown = top.reduce((best, node) => (Math.abs(node.cx - 50) < Math.abs(best.cx - 50) ? node : best));
   return (
     <svg className={`grove-tree is-${tone}`} viewBox="0 0 100 88" aria-hidden="true">
       <path d={`M50 84 V${yOf(0)}`} fill="none" stroke="currentColor" strokeWidth="3" />
-      {rows.map((_, i) =>
-        i === 0 ? null : <path key={i} d={`M50 ${yOf(i)} H18 M50 ${yOf(i)} H82`} fill="none" stroke="currentColor" strokeWidth="2" />,
-      )}
-      {dots.map((dot, i) => (
-        <circle key={i} cx={dot.cx} cy={dot.cy} r={dot.r} fill="currentColor" />
+      {rows.map((count, i) => {
+        const xs = spots(count);
+        if (xs.length < 2) return null;
+        return <path key={i} d={`M${xs[0]} ${yOf(i)} H${xs[xs.length - 1]}`} fill="none" stroke="currentColor" strokeWidth="2" />;
+      })}
+      {nodes.map((node, i) => (
+        <circle key={i} className={node === crown ? 'is-accent' : undefined} cx={node.cx} cy={node.cy} r={node === crown ? radius + 1.5 : radius} fill="currentColor" />
       ))}
     </svg>
   );
@@ -97,6 +89,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
   const [pane, setPane] = useState<'trees' | 'desk'>('trees');
   const [openId, setOpenId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'request'>('all');
+  const [menu, setMenu] = useState(false);
   const [desk, setDesk] = useState<Desk | null>(null);
   const [deskError, setDeskError] = useState('');
   const answer = useAction('answer');
@@ -310,17 +303,41 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
           <span className="brand-name">Open Tree</span>
         </div>
         <span className="grove-spacer" />
-        <div className="grove-themes" role="group" aria-label="Theme">
-          {THEME_SETTINGS.map((setting) => (
-            <button key={setting} type="button" className="button" aria-pressed={theme === setting} onClick={() => onTheme(setting)}>
-              {THEME_LABEL[setting]}
+        {narrow ? (
+          <div className="grove-menu">
+            <button type="button" className="icon-button grove-menu-button" aria-label="Account and theme" aria-expanded={menu} onClick={() => setMenu((open) => !open)}>
+              <Icon name="more" />
             </button>
-          ))}
-        </div>
-        <span className="grove-who">{whoName}</span>
-        <button type="button" className="button" onClick={onSignOut}>
-          Sign out
-        </button>
+            {menu && (
+              <div className="grove-menu-sheet">
+                <div className="grove-themes" role="group" aria-label="Theme">
+                  {THEME_SETTINGS.map((setting) => (
+                    <button key={setting} type="button" className="button" aria-pressed={theme === setting} onClick={() => onTheme(setting)}>
+                      {THEME_LABEL[setting]}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="button" onClick={onSignOut}>
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="grove-themes" role="group" aria-label="Theme">
+              {THEME_SETTINGS.map((setting) => (
+                <button key={setting} type="button" className="button" aria-pressed={theme === setting} onClick={() => onTheme(setting)}>
+                  {THEME_LABEL[setting]}
+                </button>
+              ))}
+            </div>
+            <span className="grove-who">{whoName}</span>
+            <button type="button" className="button" onClick={onSignOut}>
+              Sign out
+            </button>
+          </>
+        )}
       </header>
       {narrow && (
         <div className="grove-tabs">

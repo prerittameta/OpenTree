@@ -73,21 +73,32 @@ describe('groveCards', () => {
     expect(gupta.place).toContain('name is not shown');
   });
 
-  it('draws a shape from the people in the payload, not from their names', () => {
+  it('draws a capped shape from the people in the payload, not from their names', () => {
     const data = seenBy('arjun');
     const named = groveShape(data, 'sharma');
     expect(named.sapling).toBe(false);
-    expect(named.rows.reduce((sum, n) => sum + n, 0)).toBe(data.people.filter((p) => p.families.includes('sharma')).length);
+    expect(named.rows.every((n) => n >= 1 && n <= 3)).toBe(true);
+    expect(named.rows.some((n) => n === 3)).toBe(true);
     for (const person of data.people) {
       person.given = '';
       person.surname = '';
       person.seen = (person.seen ?? ['identity']).filter((group) => group !== 'identity');
     }
     expect(groveShape(data, 'sharma')).toEqual(named);
-    data.people = data.people.filter((p) => p.id !== 'kabir');
-    const after = groveShape(data, 'sharma');
-    expect(after).not.toEqual(named);
-    expect(after.rows.reduce((sum, n) => sum + n, 0)).toBe(named.rows.reduce((sum, n) => sum + n, 0) - 1);
+
+    const small = seenBy('arjun');
+    small.people = [
+      { ...small.people.find((p) => p.id === 'arjun')!, families: ['only'], parents: [] },
+      { ...small.people.find((p) => p.id === 'kabir')!, families: ['only'], parents: ['arjun'] },
+    ];
+    expect(groveShape(small, 'only')).toEqual({ rows: [1, 1], sapling: false });
+    small.people.push(
+      { ...small.people[1], id: 'a', parents: ['arjun'] },
+      { ...small.people[1], id: 'b', parents: ['arjun'] },
+      { ...small.people[1], id: 'c', parents: ['arjun'] },
+    );
+    expect(groveShape(small, 'only').rows).toEqual([1, 3]);
+
     const alone = seenBy('arjun');
     alone.people = alone.people.filter((p) => p.id === 'arjun').map((p) => ({ ...p, families: ['sharma'], parents: [] }));
     expect(groveShape(alone, 'sharma')).toEqual({ rows: [1], sapling: true });

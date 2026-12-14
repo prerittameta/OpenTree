@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Gender } from '../types';
 import type { Account, GoogleDetails, Store } from '../lib/backend';
 import {
@@ -31,8 +31,9 @@ export interface Presentation {
 
 /** The page shown before the tree: one sheet of the family ledger on the plain canvas. */
 function Gate({ children, presentation = 'page', onClose }: { children: ReactNode } & Presentation) {
+  const sheetRef = useRef<HTMLDivElement>(null);
   const sheet = (
-    <div className={`gate-page${presentation === 'dialog' ? ' is-dialog' : ''}`} role={presentation === 'dialog' ? 'dialog' : undefined} aria-modal={presentation === 'dialog' ? true : undefined} aria-label={presentation === 'dialog' ? 'Sign in' : undefined}>
+    <div ref={sheetRef} tabIndex={presentation === 'dialog' ? -1 : undefined} className={`gate-page${presentation === 'dialog' ? ' is-dialog' : ''}`} role={presentation === 'dialog' ? 'dialog' : undefined} aria-modal={presentation === 'dialog' ? true : undefined} aria-label={presentation === 'dialog' ? 'Sign in' : undefined}>
       {presentation === 'dialog' && onClose && (
         <button type="button" className="icon-button gate-close" onClick={onClose} aria-label="Close">
           <Icon name="close" />
@@ -47,9 +48,14 @@ function Gate({ children, presentation = 'page', onClose }: { children: ReactNod
   );
   useEffect(() => {
     if (presentation !== 'dialog' || !onClose) return;
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    sheetRef.current?.focus();
     const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('keydown', key);
+      before?.focus();
+    };
   }, [presentation, onClose]);
   if (presentation === 'dialog') {
     return (

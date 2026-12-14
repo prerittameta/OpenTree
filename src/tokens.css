@@ -172,6 +172,16 @@
   --google-yellow: #fbbc05;
   --google-red: #ea4335;
 
+  /* Faces in the landing's drawn sample family. Invented people, the same in both themes, ink chosen so each initial clears 4.5:1 on its face. */
+  --sample-clay: #7a4800;
+  --sample-clay-ink: #fbf4dc;
+  --sample-peacock: #0c6b62;
+  --sample-peacock-ink: #fbf4dc;
+  --sample-gold: #e08a00;
+  --sample-gold-ink: #14302c;
+  --sample-teal: #14776c;
+  --sample-teal-ink: #faf4e3;
+
   /* Initials on a photo-less face, and the tints behind them */
   --avatar-text: #faf4e3;
   --tint-1: #7a2e4d;

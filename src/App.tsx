@@ -12,11 +12,12 @@ import { CANNOT_ADD, addRelative, askToAddRelative, explain, loadTree, savePerso
 import { START, HOME, addressPath, comesBackTo, parseLocation, redirectFor, treeToShow, type Address } from './lib/address';
 import { returnAddress } from './lib/redirect';
 import { go, useLocation } from './lib/router';
-import { createSignIn, type SignIn } from './lib/signin';
+import { createSignIn } from './lib/signin';
 import { DEVICE_DARK, loadThemeSetting, resolveTheme, saveThemeSetting, type ThemeSetting } from './lib/theme';
 import { forgetKeptTree, keptTree, type NewRelative, type RelativeKind } from './lib/store';
 import { CompareBar, type Compare } from './components/CompareBar';
 import { LoadFailed, NotAvailable, RemovedSelf, SignInScreen, StartScreen, Waiting } from './components/Gate';
+import { Landing } from './components/Landing';
 import { Icon } from './components/Icon';
 import { Manage, type ManageTab } from './components/Manage';
 import { ProfilePanel } from './components/ProfilePanel';
@@ -70,6 +71,7 @@ function tabMemory(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | unde
 /** Where each address leads: signed out, the page before signing in or the sign-in; signed in, the home and the trees. */
 export default function App({ backend }: { backend: Backend }) {
   const [theme, setTheme] = useTheme();
+  const appearance = resolveTheme(theme, useMedia(DEVICE_DARK));
   const location = useLocation();
   const address = useMemo(() => parseLocation(location), [location]);
   // A sign-in started here comes back to the page this address says was wanted.
@@ -115,20 +117,21 @@ export default function App({ backend }: { backend: Backend }) {
     }
     return <NotAvailable what="page" home={addressPath(HOME)} homeLabel="Go to your home" />;
   }
-  if (address.page === 'start') return <BeforeSignIn state={state} signIn={signIn} onPracticeLink={backend.openPracticeLink} />;
+  if (address.page === 'start') {
+    return (
+      <Landing
+        state={state}
+        signIn={signIn}
+        onPracticeLink={backend.openPracticeLink}
+        appearance={appearance}
+        onTheme={setTheme}
+      />
+    );
+  }
   if (address.page === 'sign-in') {
     return <SignInScreen state={state} onSend={signIn.send} onGoogle={signIn.google} onStartOver={signIn.startOver} onPracticeLink={backend.openPracticeLink} />;
   }
   return <NotAvailable what="page" home={addressPath(START)} homeLabel="Go to Open Tree" />;
-}
-
-/**
- * The page at `/`, before anyone has signed in. The Growing tree landing goes here and
- * opens the sign-in as a dialog, `<SignInScreen presentation="dialog" onClose=… />`, over
- * itself. Until it is built, this is the sign-in screen, as a page.
- */
-function BeforeSignIn({ state, signIn, onPracticeLink }: { state: Parameters<typeof SignInScreen>[0]['state']; signIn: SignIn; onPracticeLink?: (email: string) => Promise<void> }) {
-  return <SignInScreen state={state} onSend={signIn.send} onGoogle={signIn.google} onStartOver={signIn.startOver} onPracticeLink={onPracticeLink} />;
 }
 
 interface HomeProps {

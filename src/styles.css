@@ -1280,6 +1280,10 @@ a.button {
   max-height: 100%;
   margin: 0;
   overflow-y: auto;
+  /* The ledger stitch reads as a dashed outline over the landing. The dialog is a plain sheet. */
+  padding-left: 26px;
+  border-radius: 14px;
+  background: var(--paper);
 }
 
 .gate-close {
@@ -2198,5 +2202,305 @@ a.button {
   .grove-menu-button {
     border: 1px solid var(--bar-border);
     background: var(--bar-bg);
+  }
+}
+
+/* The page before signing in. The drawing is a sample family, not anyone's tree. */
+
+.landing {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  background: var(--canvas);
+  color: var(--text);
+}
+
+.landing-bar,
+.landing-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  padding: 14px 28px;
+}
+
+.landing-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.landing-main {
+  flex: 1;
+}
+
+.landing-hero {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 12px 28px 8px;
+  display: grid;
+  grid-template-columns: minmax(260px, 0.9fr) minmax(520px, 1.15fr);
+  gap: 20px;
+  align-items: center;
+}
+
+.landing-tag {
+  margin: 0 0 10px;
+  color: var(--relation);
+  font-weight: 650;
+}
+
+.landing-copy h1 {
+  margin: 0 0 12px;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  line-height: 1.08;
+}
+
+.landing-lede,
+.landing-more {
+  margin: 0 0 14px;
+  color: var(--text);
+  max-width: 42ch;
+}
+
+.landing-more {
+  padding: 0;
+  list-style: none;
+}
+
+.landing-more li {
+  margin: 0 0 6px;
+}
+
+.landing-cta {
+  margin: 4px 0 0;
+}
+
+.landing-draw {
+  overflow-x: auto;
+}
+
+.landing-tree {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.landing-branch {
+  stroke: var(--family-marigold-text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 280;
+  stroke-dashoffset: 280;
+  animation: landing-draw 1.15s ease forwards;
+}
+
+.landing-branch.wait-1 {
+  animation-delay: 0.35s;
+}
+
+.landing-branch.wait-2 {
+  animation-delay: 0.85s;
+}
+
+.landing-branch.wait-3 {
+  animation-delay: 1.35s;
+}
+
+.landing-branch.is-far {
+  stroke-dasharray: 4 4;
+  animation: none;
+  stroke-dashoffset: 0;
+}
+
+.landing-person {
+  opacity: 0;
+  animation: landing-pop 0.45s ease forwards;
+}
+
+.landing-person.wait-0 {
+  animation-delay: 0.15s;
+}
+
+.landing-person.wait-1 {
+  animation-delay: 0.7s;
+}
+
+.landing-person.wait-2 {
+  animation-delay: 1.25s;
+}
+
+.landing-person.wait-3 {
+  animation-delay: 1.8s;
+}
+
+.landing-knot {
+  fill: var(--knot);
+}
+
+.landing-garland {
+  transform-box: fill-box;
+  transform-origin: center top;
+  animation: landing-sway 3.8s ease-in-out 2.2s infinite;
+}
+
+.sample-name,
+.sample-rel {
+  font-family: var(--sans);
+  font-size: 13px;
+}
+
+.sample-name {
+  fill: var(--text);
+}
+
+.sample-rel {
+  fill: var(--relation);
+  font-size: 12px;
+}
+
+.sample-initial {
+  font-family: var(--sans);
+  font-size: 13px;
+}
+
+.sample-face.is-clay {
+  fill: var(--sample-clay);
+}
+
+.sample-initial.is-clay {
+  fill: var(--sample-clay-ink);
+}
+
+.sample-face.is-peacock {
+  fill: var(--sample-peacock);
+}
+
+.sample-initial.is-peacock {
+  fill: var(--sample-peacock-ink);
+}
+
+.sample-face.is-gold {
+  fill: var(--sample-gold);
+}
+
+.sample-initial.is-gold {
+  fill: var(--sample-gold-ink);
+}
+
+.sample-face.is-teal {
+  fill: var(--sample-teal);
+}
+
+.sample-initial.is-teal {
+  fill: var(--sample-teal-ink);
+}
+
+.landing-points {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 8px 28px 40px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.landing-points article {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.landing-points h2 {
+  margin: 0 0 4px;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: var(--step-1);
+}
+
+.landing-points p {
+  margin: 0;
+  color: var(--ink);
+}
+
+.landing-ico {
+  flex: none;
+  color: var(--ink);
+}
+
+.landing-foot {
+  border-top: 1px solid var(--bar-border);
+  color: var(--text);
+  font-size: var(--step--1);
+}
+
+.landing-foot a {
+  color: var(--text);
+}
+
+@keyframes landing-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes landing-pop {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes landing-sway {
+  50% {
+    transform: rotate(7deg);
+  }
+}
+
+@media (max-width: 980px) {
+  .landing-hero,
+  .landing-points,
+  .landing-bar,
+  .landing-foot {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .landing-hero,
+  .landing-points {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-copy h1 {
+    font-size: 2.25rem;
+  }
+}
+
+/* The sign-in sheet stays a dialog in the middle, not a bottom sheet. */
+@media (max-width: 760px) {
+  .dialog-backdrop:has(.gate-page) {
+    place-items: center;
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-branch,
+  .landing-person,
+  .landing-garland {
+    animation: none;
+    opacity: 1;
+    stroke-dashoffset: 0;
   }
 }

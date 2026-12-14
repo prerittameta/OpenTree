@@ -1,0 +1,221 @@
+import { useState } from 'react';
+import type { Theme } from '../lib/theme';
+import type { SignIn } from '../lib/signin';
+import { BrandMark } from './Icon';
+import { SignInScreen } from './Gate';
+
+type SignState = Parameters<typeof SignInScreen>[0]['state'];
+
+interface LandingProps {
+  state: SignState;
+  signIn: SignIn;
+  onPracticeLink?: (email: string) => Promise<void>;
+  /** The theme on screen, so the landing can offer the other one. */
+  appearance: Theme;
+  onTheme(theme: Theme): void;
+  /** Opens the sign-in dialog on first paint. Tests use this; the page itself starts closed. */
+  signInOpen?: boolean;
+}
+
+/**
+ * The page at `/` before anyone has signed in. The family drawn here is invented
+ * sample people. It is not a visitor's tree and it never asks the server for one.
+ */
+export function Landing({ state, signIn, onPracticeLink, appearance, onTheme, signInOpen = false }: LandingProps) {
+  const [open, setOpen] = useState(signInOpen);
+  const showSignIn = () => setOpen(true);
+
+  return (
+    <div className="landing">
+      <header className="landing-bar">
+        <a className="landing-brand" href="/">
+          <BrandMark size={28} />
+          <span className="brand-name">Open Tree</span>
+        </a>
+        <button type="button" className="bar-button" onClick={() => onTheme(appearance === 'dark' ? 'light' : 'dark')}>
+          {appearance === 'dark' ? 'Light' : 'Dark'}
+        </button>
+        <button type="button" className="bar-button is-accent" onClick={showSignIn}>
+          Sign in
+        </button>
+      </header>
+      <main className="landing-main">
+        <section className="landing-hero">
+          <div className="landing-copy">
+            <p className="landing-tag">अपना परिवार, अपनी शर्तों पर / Your family, on your terms</p>
+            <h1>A family tree that knows the names you use.</h1>
+            <p className="landing-lede">Open Tree is for Indian families. It remembers how everyone is related, and lets each person decide who sees their details.</p>
+            <ul className="landing-more">
+              <li>मामा से भतीजे तक / From maternal uncle to nephew, named both ways.</li>
+              <li>जो बीत गए, उनकी माला / A marigold garland for those who have passed.</li>
+            </ul>
+            <p className="landing-cta">
+              <button type="button" className="bar-button is-accent" onClick={showSignIn}>
+                Sign in
+              </button>
+            </p>
+          </div>
+          <SampleFamily />
+        </section>
+        <section className="landing-points">
+          <article>
+            <PointIcon kind="ledger" />
+            <div>
+              <h2>For Indian families</h2>
+              <p>Gotra, kul, and the relation in Hindi and English on one line, the way the family says it. A marigold garland marks relatives who have passed away.</p>
+            </div>
+          </article>
+          <article>
+            <PointIcon kind="lock" />
+            <div>
+              <h2>Privacy you control</h2>
+              <p>Each group of details has its own audience. The server sends a browser only what that person may see.</p>
+            </div>
+          </article>
+          <article>
+            <PointIcon kind="link" />
+            <div>
+              <h2>Families that link</h2>
+              <p>Two families can meet at a marriage. Each side keeps its own permissions.</p>
+            </div>
+          </article>
+          <article>
+            <PointIcon kind="book" />
+            <div>
+              <h2>Open source</h2>
+              <p>Free to use, with no advertising. You can read the code or run your own copy.</p>
+            </div>
+          </article>
+        </section>
+      </main>
+      <footer className="landing-foot">
+        <a href="/about/">About</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/terms/">Terms</a>
+        <a href="https://github.com/prerittameta/OpenTree">GitHub</a>
+      </footer>
+      {open && (
+        <SignInScreen
+          state={state}
+          onSend={signIn.send}
+          onGoogle={signIn.google}
+          onStartOver={signIn.startOver}
+          onPracticeLink={onPracticeLink}
+          presentation="dialog"
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+type Tone = 'clay' | 'peacock' | 'gold' | 'teal';
+
+/** One invented person. `wait` is which generation they fade in with. */
+function Person({ x, y, r, initial, name, tone, wait }: { x: number; y: number; r: number; initial: string; name: string; tone: Tone; wait: number }) {
+  return (
+    <g className={`landing-person wait-${wait}`}>
+      <circle cx={x} cy={y} r={r} className={`sample-face is-${tone}`} />
+      <text x={x} y={y + 4} textAnchor="middle" className={`sample-initial is-${tone}`}>
+        {initial}
+      </text>
+      <text x={x} y={y + r + 16} textAnchor="middle" className="sample-name">
+        {name}
+      </text>
+    </g>
+  );
+}
+
+function Knot({ x, y }: { x: number; y: number }) {
+  return <circle className="landing-knot" cx={x} cy={y} r={4.5} />;
+}
+
+/**
+ * A Sharma and Mishra family of three generations, drawn and named for the page.
+ * Nothing here is loaded from a signed-in tree.
+ */
+function SampleFamily() {
+  return (
+    <div className="landing-draw">
+      <svg className="landing-tree" viewBox="0 0 560 460" role="img" aria-label="A drawn Sharma and Mishra family of three generations">
+        <g className="landing-lines" fill="none">
+          <path className="landing-branch" d="M114 52 H246" />
+          <path className="landing-branch wait-1" d="M170 68 V118 H85 V144 M170 118 H236 V144 M170 118 H396 V144" />
+          <path className="landing-branch wait-1" d="M52 160 H118 M200 160 H272 M360 160 H432" />
+          <path className="landing-branch wait-2" d="M85 175 V274 M236 175 V228 H200 V274 M396 175 V228 H390 V276 M396 228 H480 V276" />
+          <path className="landing-branch wait-3" d="M200 306 H310 M255 322 V385" />
+          <path className="landing-branch is-far" d="M500 66 V146" />
+        </g>
+        <g className="landing-person wait-0">
+          <g className="landing-garland">
+            <path d="M108 18 q22 16 44 0" fill="none" stroke="var(--garland-deep)" strokeWidth="2.5" />
+            <circle cx="116" cy="30" r="4" fill="var(--garland-bright)" />
+            <circle cx="130" cy="36" r="4.5" fill="var(--garland-deep)" />
+            <circle cx="144" cy="30" r="4" fill="var(--garland-bright)" />
+          </g>
+        </g>
+        <Person x={130} y={52} r={16} initial="रा" name="Ramprasad" tone="clay" wait={0} />
+        <Person x={230} y={52} r={16} initial="सा" name="Savitri" tone="gold" wait={0} />
+        <Knot x={170} y={52} />
+        <Person x={52} y={160} r={15} initial="म" name="Mahesh" tone="gold" wait={1} />
+        <Person x={118} y={160} r={15} initial="क" name="Kamla" tone="teal" wait={1} />
+        <Knot x={85} y={160} />
+        <Person x={200} y={160} r={15} initial="सु" name="Suresh" tone="peacock" wait={1} />
+        <Person x={272} y={160} r={15} initial="मी" name="Meena" tone="teal" wait={1} />
+        <Knot x={236} y={160} />
+        <Person x={360} y={160} r={15} initial="दि" name="Dinesh" tone="gold" wait={1} />
+        <Person x={432} y={160} r={15} initial="अ" name="Anita" tone="peacock" wait={1} />
+        <Knot x={396} y={160} />
+        <Person x={85} y={290} r={14} initial="आ" name="Aditi" tone="clay" wait={2} />
+        <Person x={200} y={290} r={16} initial="अ" name="Arjun" tone="peacock" wait={2} />
+        <Person x={310} y={290} r={16} initial="इ" name="Ishita" tone="teal" wait={2} />
+        <Knot x={255} y={290} />
+        <text className="sample-rel" x={255} y={268} textAnchor="middle">
+          पत्नी / Wife
+        </text>
+        <Person x={390} y={290} r={14} initial="रो" name="Rohit" tone="gold" wait={2} />
+        <Person x={480} y={290} r={14} initial="प्रि" name="Priya" tone="peacock" wait={2} />
+        <Person x={500} y={52} r={14} initial="प्र" name="Prakash" tone="teal" wait={1} />
+        <Person x={500} y={160} r={14} initial="वि" name="Vikram" tone="teal" wait={2} />
+        <Person x={255} y={400} r={15} initial="क" name="Kabir" tone="gold" wait={3} />
+      </svg>
+    </div>
+  );
+}
+
+function PointIcon({ kind }: { kind: 'ledger' | 'lock' | 'link' | 'book' }) {
+  const common = { className: 'landing-ico', width: 40, height: 40, viewBox: '0 0 40 40', 'aria-hidden': true as const };
+  if (kind === 'ledger') {
+    return (
+      <svg {...common}>
+        <rect x="8" y="6" width="22" height="28" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M13 14h12M13 20h12M13 26h8" stroke="var(--knot)" strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (kind === 'lock') {
+    return (
+      <svg {...common}>
+        <rect x="10" y="18" width="20" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M15 18v-4a5 5 0 0 1 10 0v4" fill="none" stroke="var(--knot)" strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (kind === 'link') {
+    return (
+      <svg {...common}>
+        <path d="M8 30 V16 M22 30 V16" stroke="currentColor" strokeWidth="2" />
+        <circle cx="8" cy="14" r="4" fill="var(--knot)" />
+        <circle cx="22" cy="14" r="4" fill="var(--sample-teal)" />
+        <circle cx="32" cy="22" r="3" fill="var(--knot)" />
+        <path d="M12 18 H29" stroke="var(--family-marigold-text)" strokeWidth="2" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <path d="M8 10h12v22H8zM20 10h12v22H20z" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d="M12 16h6M24 16h6M12 22h6" stroke="var(--knot)" strokeWidth="1.6" />
+    </svg>
+  );
+}

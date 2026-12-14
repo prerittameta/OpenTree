@@ -8,8 +8,9 @@
  * server's refusal, and `explainAction` turns that into a sentence. Nothing the
  * server withheld is rebuilt here.
  */
-import type { Family, Gender, Person, TreeData } from '../types';
+import type { Family, Gender, Lang, Person, TreeData } from '../types';
 import { Refusal, type Row, type Store } from './backend';
+import { fill, t } from './i18n';
 import { isDeceased, type Graph } from './graph';
 import { canSee, isAdminOf, isMinor } from './privacy';
 
@@ -41,8 +42,12 @@ export function normaliseCode(typed: string): string | null {
   return [0, 8, 16, 24].map((at) => hex.slice(at, at + 8)).join('-');
 }
 
-const DAY_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-export const formatDay = (ms: number) => DAY_FORMAT.format(new Date(ms));
+/** DD-MM-YYYY in both languages. The stored instant is not changed. */
+export function formatDay(ms: number): string {
+  const date = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()}`;
+}
 
 /** "7 days left", "1 day left", "Less than a day left" or "Ran out". */
 export function timeLeft(expiresAt: number, now: number): string {
@@ -203,23 +208,15 @@ export const cancelClaim = (store: Store) => store.call('cancel_claim', {}).then
  * What the account that is waiting to claim a profile is told. The server says
  * nothing about which relatives were asked or what they said, so neither does this.
  */
-export function claimWords(claim: Claim): { title: string; body: string } | null {
+export function claimWords(claim: Claim, lang: Lang = 'en'): { title: string; body: string } | null {
+  const day = formatDay(claim.runsOutAt);
   switch (claim.state) {
     case 'waiting':
-      return {
-        title: 'Waiting for your relatives to agree',
-        body: `Each close relative who already has an account has been asked. You join the tree when the last of them agrees. If one says no, or they have not all answered by ${formatDay(claim.runsOutAt)}, the invitation ends and the family can send you a new one. You cannot see who has answered.`,
-      };
+      return { title: t(lang, 'claimJoin'), body: fill(lang, 'claimWaitBody', { day }) };
     case 'declined':
-      return {
-        title: 'One of your relatives said no',
-        body: 'The invitation has ended. If you think this was a mistake, ask the family to make you a new one.',
-      };
+      return { title: t(lang, 'claimNo'), body: t(lang, 'claimNoBody') };
     case 'expired':
-      return {
-        title: `Nobody finished answering in ${CLAIM_DAYS} days`,
-        body: `The claim ended on ${formatDay(claim.runsOutAt)}. Ask the family to make you a new invitation, and the same relatives will be asked again.`,
-      };
+      return { title: fill(lang, 'claimExpiredTitle', { days: String(CLAIM_DAYS) }), body: fill(lang, 'claimExpiredBody', { day }) };
     default:
       return null;
   }
@@ -317,18 +314,18 @@ export function namesIn(data: TreeData, graph: Graph): Names {
 }
 
 /** How a relative stands to the person asked, as they would say it. */
-export function relationWord(relation: Relation | null, gender: Gender | null): string {
+export function relationWord(relation: Relation | null, gender: Gender | null, lang: Lang = 'en'): string {
   switch (relation) {
     case 'child':
-      return gender === 'm' ? 'son' : gender === 'f' ? 'daughter' : 'child';
+      return t(lang, gender === 'm' ? 'wordSon' : gender === 'f' ? 'wordDaughter' : 'wordChild');
     case 'parent':
-      return gender === 'm' ? 'father' : gender === 'f' ? 'mother' : 'parent';
+      return t(lang, gender === 'm' ? 'wordFather' : gender === 'f' ? 'wordMother' : 'wordParent');
     case 'partner':
-      return gender === 'm' ? 'husband' : gender === 'f' ? 'wife' : 'partner';
+      return t(lang, gender === 'm' ? 'wordHusband' : gender === 'f' ? 'wordWife' : 'kindPartner');
     case 'sibling':
-      return gender === 'm' ? 'brother' : gender === 'f' ? 'sister' : 'brother or sister';
+      return t(lang, gender === 'm' ? 'wordBrother' : gender === 'f' ? 'wordSister' : 'wordSibling');
     default:
-      return 'relative';
+      return t(lang, 'wordRelative');
   }
 }
 
@@ -352,36 +349,36 @@ function proposal(detail: Record<string, unknown> | null): string {
 }
 
 /** What to tell a person who has been asked, enough to decide. */
-export function requestWords(request: Request, who: Names): RequestWords {
+export function requestWords(request: Request, who: Names, lang: Lang = 'en'): RequestWords {
   const by = who.name(request.askedBy);
   const profile = who.name(request.profileId);
-  const word = relationWord(request.relation, who.gender(request.profileId));
+  const word = relationWord(request.relation, who.gender(request.profileId), lang);
 
   if (request.kind === 'claim') {
-    const target = profile ? `${profile}, your ${word}` : `a profile next to yours`;
+    const target = profile ? fill(lang, 'yourWord', { name: profile, word }) : t(lang, 'profileNext');
     return {
-      title: `Someone wants to join the tree as ${target}`,
-      body: `They hold an invitation${by ? ` from ${by}` : ''}. Joining makes them close family to you, so they will see what you share with close family. Every close relative who has an account is asked, and all of them must agree.`,
-      ifAccepted: 'They join once everyone else has agreed too.',
-      ifDeclined: 'The invitation ends and nobody joins with it. The family can send a new one.',
+      title: fill(lang, 'reqClaimTitle', { target }),
+      body: fill(lang, 'reqClaimBody', { from: by ? fill(lang, 'fromBy', { name: by }) : '' }),
+      ifAccepted: t(lang, 'reqAcceptAll'),
+      ifDeclined: t(lang, 'reqDeclineInvite'),
     };
   }
 
   if (request.kind === 'union') {
     return {
-      title: `${by ?? 'Your partner'} asks to change how your relationship is recorded`,
-      body: `They propose: ${proposal(request.detail)}`,
-      ifAccepted: 'The record changes for both of you.',
-      ifDeclined: 'Nothing changes.',
+      title: fill(lang, 'reqUnionTitle', { name: by ?? t(lang, 'yourPartner') }),
+      body: fill(lang, 'reqUnionBody', { proposal: proposal(request.detail) }),
+      ifAccepted: t(lang, 'reqUnionYes'),
+      ifDeclined: t(lang, 'reqUnionNo'),
     };
   }
 
-  const added = profile ? `${by ?? 'Someone'} added ${profile}, your ${word}` : `${by ?? 'Someone'} added a new ${word} next to you`;
+  const whoAdded = profile ? fill(lang, 'yourWord', { name: profile, word }) : fill(lang, 'aWordNext', { word });
   return {
-    title: added,
-    body: `You are asked because you have an account of your own, and a new ${word} would be close family to you. Until you answer, they are hidden from you.`,
-    ifAccepted: 'They appear in your tree.',
-    ifDeclined: request.kind === 'relative' ? 'They are taken back out of the tree.' : 'They stay hidden from you, and nobody can claim their profile with an account.',
+    title: fill(lang, 'reqAdded', { by: by ?? t(lang, 'someoneWord'), who: whoAdded }),
+    body: fill(lang, 'reqAddedBody', { word }),
+    ifAccepted: t(lang, 'reqAppear'),
+    ifDeclined: request.kind === 'relative' ? t(lang, 'reqOut') : t(lang, 'reqStayHidden'),
   };
 }
 
@@ -396,6 +393,14 @@ export function sentRequestWords(request: SentRequest, who: Names, lang: 'hi' | 
   return `You asked ${asked} to agree to adding ${profile}.`;
 }
 
+const STATE_KEY: Record<RequestState, 'stateWaiting' | 'stateAgreed' | 'stateDeclined' | 'stateWithdrawn'> = {
+  open: 'stateWaiting',
+  accepted: 'stateAgreed',
+  declined: 'stateDeclined',
+  withdrawn: 'stateWithdrawn',
+};
+export const stateWord = (state: RequestState, lang: Lang = 'en') => t(lang, STATE_KEY[state]);
+/** English, for callers that have not moved to `stateWord` yet. */
 export const STATE_WORDS: Record<RequestState, string> = {
   open: 'Waiting for an answer',
   accepted: 'Agreed',
@@ -403,7 +408,9 @@ export const STATE_WORDS: Record<RequestState, string> = {
   withdrawn: 'Taken back',
 };
 
-/** What a person who has answered is shown, in place of the buttons. */
+const ANSWERED_KEY = { accepted: 'youAgreed', declined: 'youDeclined', withdrawn: 'questionBack' } as const;
+export const answeredWord = (state: Exclude<RequestState, 'open'>, lang: Lang = 'en') => t(lang, ANSWERED_KEY[state]);
+/** English, for callers that have not moved to `answeredWord` yet. */
 export const ANSWERED_WORDS: Record<Exclude<RequestState, 'open'>, string> = {
   accepted: 'You agreed',
   declined: 'You declined',
@@ -500,17 +507,9 @@ export async function loadRemoved(store: Store): Promise<Removed[]> {
 }
 
 /** What the confirmation says before someone is removed. It names them, and says they can be brought back. */
-export function removalWords(name: string, isMe: boolean): { title: string; body: string; yes: string } {
+export function removalWords(name: string, isMe: boolean, lang: 'hi' | 'en' = 'en'): { title: string; body: string; yes: string } {
   if (isMe) {
-    return {
-      title: 'Remove yourself from the tree?',
-      body: 'You will be hidden from everyone, and you will see nothing of the tree until you bring yourself back. Nothing is deleted, and you can bring yourself back whenever you sign in.',
-      yes: 'Remove me',
-    };
+    return { title: t(lang, 'removeSelfTitle'), body: t(lang, 'removeSelfBody'), yes: t(lang, 'removeMe') };
   }
-  return {
-    title: `Remove ${name} from the tree?`,
-    body: `${name} will be hidden from everyone. Nothing is deleted: their place in the family stays, and you, or an admin of their family, can bring ${name} back from the menu, under “People you removed”.`,
-    yes: `Remove ${name}`,
-  };
+  return { title: fill(lang, 'removeNameTitle', { name }), body: fill(lang, 'removeNameBody', { name }), yes: fill(lang, 'removeName', { name }) };
 }

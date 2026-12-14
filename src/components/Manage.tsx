@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Store } from '../lib/backend';
 import {
-  ANSWERED_WORDS,
-  STATE_WORDS,
   adminSections,
   answerRequest,
   explainAction,
@@ -19,6 +17,8 @@ import {
   stepDown,
   timeLeft,
   withdrawRequest,
+  answeredWord,
+  stateWord,
   type AdminSection,
   type Invitation,
   type Names,
@@ -27,17 +27,18 @@ import {
   type SentRequest,
 } from '../lib/family';
 import { buildGraph, fullName } from '../lib/graph';
+import { fill, t, useLanguage, type CopyKey } from '../lib/i18n';
 import type { TreeData } from '../types';
 import { Icon } from './Icon';
 import { useAction } from './useAction';
 
 export type ManageTab = 'requests' | 'invitations' | 'admins' | 'removed';
 
-const TAB_LABEL: Record<ManageTab, string> = {
-  requests: 'Requests',
-  invitations: 'Invitations',
-  admins: 'Family admins',
-  removed: 'People you removed',
+const TAB_LABEL: Record<ManageTab, CopyKey> = {
+  requests: 'requests',
+  invitations: 'invitations',
+  admins: 'familyAdmins',
+  removed: 'peopleRemoved',
 };
 
 type Loaded<T> = { step: 'loading' } | { step: 'failed'; why: string } | { step: 'ready'; value: T };
@@ -61,7 +62,8 @@ function useLoaded<T>(read: () => Promise<T>) {
 }
 
 function Waiting({ state, children }: { state: Loaded<unknown>; children: ReactNode }) {
-  if (state.step === 'loading') return <p className="hint" role="status">Reading from the server…</p>;
+  const { lang } = useLanguage();
+  if (state.step === 'loading') return <p className="hint" role="status">{t(lang, 'reading')}</p>;
   if (state.step === 'failed') return <p className="error" role="alert">{state.why}</p>;
   return <>{children}</>;
 }
@@ -78,6 +80,7 @@ interface Props {
 }
 
 export function Manage({ store, data, tab: first, onChanged, onWaiting, onClose }: Props) {
+  const { lang } = useLanguage();
   const [tab, setTab] = useState<ManageTab>(first);
   const graph = useMemo(() => buildGraph(data), [data]);
   const names = useMemo(() => namesIn(data, graph), [data, graph]);
@@ -97,17 +100,17 @@ export function Manage({ store, data, tab: first, onChanged, onWaiting, onClose 
 
   return (
     <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label="Family and requests" ref={sheet} tabIndex={-1}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-label={t(lang, 'familyAndRequests')} ref={sheet} tabIndex={-1}>
         <header className="dialog-head">
-          <h2>Family and requests</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
+          <h2>{t(lang, 'familyAndRequests')}</h2>
+          <button type="button" className="icon-button" onClick={onClose} aria-label={t(lang, 'close')}>
             <Icon name="close" />
           </button>
         </header>
-        <div className="segmented is-fitted dialog-tabs" role="group" aria-label="What to show">
-          {tabs.map((t) => (
-            <button key={t} type="button" aria-pressed={shown === t} onClick={() => setTab(t)}>
-              {TAB_LABEL[t]}
+        <div className="segmented is-fitted dialog-tabs" role="group" aria-label={t(lang, 'whatToShow')}>
+          {tabs.map((item) => (
+            <button key={item} type="button" aria-pressed={shown === item} onClick={() => setTab(item)}>
+              {t(lang, TAB_LABEL[item])}
             </button>
           ))}
         </div>
@@ -127,6 +130,7 @@ export function Manage({ store, data, tab: first, onChanged, onWaiting, onClose 
 // ---------------------------------------------------------------------------
 
 function RequestsTab({ store, names, onChanged, onWaiting }: { store: Store; names: Names; onChanged(): Promise<unknown>; onWaiting(count: number): void }) {
+  const { lang } = useLanguage();
   const [mine, reloadMine] = useLoaded<Request[]>(() => loadRequests(store));
   const [sent, reloadSent] = useLoaded<SentRequest[]>(() => loadSentRequests(store));
 
@@ -142,9 +146,9 @@ function RequestsTab({ store, names, onChanged, onWaiting }: { store: Store; nam
 
   return (
     <>
-      <h3>Waiting for your answer</h3>
+      <h3>{t(lang, 'waitingHeading')}</h3>
       <Waiting state={mine}>
-        {open.length === 0 && <p className="hint">Nobody is waiting for you to answer.</p>}
+        {open.length === 0 && <p className="hint">{t(lang, 'nobodyWaitingYou')}</p>}
         <ul className="items">
           {open.map((r) => (
             <RequestItem key={r.id} request={r} names={names} store={store} onAnswered={async () => { await refresh(); await onChanged(); }} />
@@ -152,12 +156,12 @@ function RequestsTab({ store, names, onChanged, onWaiting }: { store: Store; nam
         </ul>
         {done.length > 0 && (
           <details className="earlier">
-            <summary>Answered in the last 30 days ({done.length})</summary>
+            <summary>{fill(lang, 'answered30', { n: String(done.length) })}</summary>
             <ul className="items is-quiet">
               {done.map((r) => (
                 <li key={r.id} className="item">
-                  <p className="item-title">{requestWords(r, names).title}</p>
-                  <p className="item-state">{ANSWERED_WORDS[r.state as Exclude<Request['state'], 'open'>]}</p>
+                  <p className="item-title">{requestWords(r, names, lang).title}</p>
+                  <p className="item-state">{answeredWord(r.state as Exclude<Request['state'], 'open'>, lang)}</p>
                 </li>
               ))}
             </ul>
@@ -165,9 +169,9 @@ function RequestsTab({ store, names, onChanged, onWaiting }: { store: Store; nam
         )}
       </Waiting>
 
-      <h3>Asked by you</h3>
+      <h3>{t(lang, 'askedByYou')}</h3>
       <Waiting state={sent}>
-        {sent.step === 'ready' && sent.value.length === 0 && <p className="hint">You have not asked anyone to agree to anything.</p>}
+        {sent.step === 'ready' && sent.value.length === 0 && <p className="hint">{t(lang, 'notAsked')}</p>}
         <ul className="items">
           {sent.step === 'ready' &&
             sent.value.map((r) => <SentItem key={r.id} request={r} names={names} store={store} onChanged={async () => { await refresh(); await onChanged(); }} />)}
@@ -178,7 +182,8 @@ function RequestsTab({ store, names, onChanged, onWaiting }: { store: Store; nam
 }
 
 function RequestItem({ request, names, store, onAnswered }: { request: Request; names: Names; store: Store; onAnswered(): Promise<unknown> }) {
-  const words = requestWords(request, names);
+  const { lang } = useLanguage();
+  const words = requestWords(request, names, lang);
   const { busy, error, run } = useAction('answer');
   const answer = (accept: boolean) => run(async () => {
     await answerRequest(store, request.id, accept);
@@ -190,10 +195,10 @@ function RequestItem({ request, names, store, onAnswered }: { request: Request; 
       <p className="item-body">{words.body}</p>
       <ul className="item-outcomes">
         <li>
-          <strong>If you accept:</strong> {words.ifAccepted}
+          <strong>{t(lang, 'ifAccept')}</strong> {words.ifAccepted}
         </li>
         <li>
-          <strong>If you decline:</strong> {words.ifDeclined}
+          <strong>{t(lang, 'ifDecline')}</strong> {words.ifDeclined}
         </li>
       </ul>
       <div className="item-actions">
@@ -210,11 +215,12 @@ function RequestItem({ request, names, store, onAnswered }: { request: Request; 
 }
 
 function SentItem({ request, names, store, onChanged }: { request: SentRequest; names: Names; store: Store; onChanged(): Promise<unknown> }) {
+  const { lang } = useLanguage();
   const { busy, error, run } = useAction('withdraw');
   return (
     <li className="item">
-      <p className="item-title">{sentRequestWords(request, names)}</p>
-      <p className="item-state">{STATE_WORDS[request.state]}</p>
+      <p className="item-title">{sentRequestWords(request, names, lang)}</p>
+      <p className="item-state">{stateWord(request.state, lang)}</p>
       {request.state === 'open' && (
         <div className="item-actions">
           <button
@@ -230,7 +236,7 @@ function SentItem({ request, names, store, onChanged }: { request: SentRequest; 
           </button>
         </div>
       )}
-      {request.state === 'open' && request.kind === 'relative' && <p className="hint">Withdrawing also takes the new relative back out of the tree.</p>}
+      {request.state === 'open' && request.kind === 'relative' && <p className="hint">{t(lang, 'withdrawAlso')}</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </li>
   );
@@ -240,31 +246,32 @@ function SentItem({ request, names, store, onChanged }: { request: SentRequest; 
 // Invitations
 // ---------------------------------------------------------------------------
 
-const INVITATION_WORDS: Record<Invitation['state'], string> = {
-  open: 'Open',
-  used: 'Used',
-  replaced: 'Replaced by a newer invitation',
-  expired: 'Ran out',
+const INVITATION_WORDS: Record<Invitation['state'], CopyKey> = {
+  open: 'stateOpen',
+  used: 'stateUsed',
+  replaced: 'stateReplaced',
+  expired: 'stateExpired',
 };
 
 function InvitationsTab({ store, names }: { store: Store; names: Names }) {
+  const { lang } = useLanguage();
   const [list] = useLoaded<Invitation[]>(() => loadInvitations(store));
   const now = Date.now();
-  const nameOf = (profile: string | null) => names.name(profile) ?? 'Someone';
+  const nameOf = (profile: string | null) => names.name(profile) ?? t(lang, 'someone');
   return (
     <>
       <p className="hint">
         To invite someone, open their profile and choose Invite. The code is shown once, works once and lasts 7 days. A newer invitation for the same person ends the earlier one.
       </p>
       <Waiting state={list}>
-        {list.step === 'ready' && list.value.length === 0 && <p className="hint">You have not made any invitations.</p>}
+        {list.step === 'ready' && list.value.length === 0 && <p className="hint">{t(lang, 'noInvitations')}</p>}
         <ul className="items">
           {list.step === 'ready' &&
             list.value.map((i) => (
               <li key={i.id} className="item">
                 <p className="item-title">{nameOf(i.profileId)}</p>
                 <p className="item-state">
-                  {INVITATION_WORDS[i.state]}
+                  {t(lang, INVITATION_WORDS[i.state])}
                   {i.state === 'open' ? `. ${timeLeft(i.expiresAt, now)}, until ${formatDay(i.expiresAt)}` : `. Made on ${formatDay(i.createdAt)}`}
                 </p>
               </li>
@@ -390,12 +397,13 @@ function AdminFamily({ section, meId, store, onChanged }: { section: AdminSectio
 // ---------------------------------------------------------------------------
 
 function RemovedTab({ store, onChanged }: { store: Store; onChanged(): Promise<unknown> }) {
+  const { lang } = useLanguage();
   const [list, again] = useLoaded<Removed[]>(() => loadRemoved(store));
   return (
     <>
-      <p className="hint">Nothing is deleted when someone is removed. You can bring back the people you removed, and people in a family you look after.</p>
+      <p className="hint">{t(lang, 'removedNote')}</p>
       <Waiting state={list}>
-        {list.step === 'ready' && list.value.length === 0 && <p className="hint">Nobody has been removed.</p>}
+        {list.step === 'ready' && list.value.length === 0 && <p className="hint">{t(lang, 'nobodyRemoved')}</p>}
         <ul className="items">
           {list.step === 'ready' &&
             list.value.map((r) => <RemovedItem key={r.profileId} removed={r} store={store} onBack={async () => { await again(); await onChanged(); }} />)}
@@ -406,12 +414,13 @@ function RemovedTab({ store, onChanged }: { store: Store; onChanged(): Promise<u
 }
 
 function RemovedItem({ removed, store, onBack }: { removed: Removed; store: Store; onBack(): Promise<unknown> }) {
+  const { lang } = useLanguage();
   const { busy, error, run } = useAction('restore');
   return (
     <li className="item is-row">
       <span>
         {removed.name}
-        <small className="item-state">Removed on {formatDay(removed.removedAt)}</small>
+        <small className="item-state">{fill(lang, 'removedOn', { day: formatDay(removed.removedAt) })}</small>
       </span>
       <button
         type="button"
@@ -422,7 +431,7 @@ function RemovedItem({ removed, store, onBack }: { removed: Removed; store: Stor
           await onBack();
         })}
       >
-        Bring back
+        {t(lang, 'bringBack')}
       </button>
       {error && <p className="error" role="alert">{error}</p>}
     </li>

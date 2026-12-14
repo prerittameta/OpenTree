@@ -4,7 +4,7 @@ import { Refusal } from '../lib/backend';
 import { fullName, type Graph } from '../lib/graph';
 import { canSee } from '../lib/privacy';
 import { explain } from '../lib/remote';
-import { useLanguage } from '../lib/i18n';
+import { t, useLanguage } from '../lib/i18n';
 import type { Person, TreeData } from '../types';
 
 /** Names the database returned for people who were asked about this profile. */
@@ -89,7 +89,7 @@ export function FamilyShapes({ data, graph, viewerId, person, editable, nameOf, 
 
   return (
     <section className="section">
-      <h3>Marriages and children</h3>
+      <h3>{t(lang, 'marriages')}</h3>
       {unions.map((u) => {
         const other = u.a === person.id ? u.b : u.a;
         const how = u.endedHow === 'divorce' ? 'Divorce' : u.endedHow === 'separation' ? 'Separation' : u.endedHow === 'death' ? 'Death' : null;
@@ -115,8 +115,8 @@ export function FamilyShapes({ data, graph, viewerId, person, editable, nameOf, 
 
       {(viewerIsParent || viewerIsChild) && children.length > 1 && (
         <div className="shape-row">
-          <h3>Order of brothers and sisters</h3>
-          <p className="hint">Eldest first. Drag them into order, then save. A child with no place yet is just “brother” or “sister”.</p>
+          <h3>{t(lang, 'siblingOrder')}</h3>
+          <p className="hint">{t(lang, 'siblingHint')}</p>
           <ol className="sibling-order">
             {order.map((id, index) => {
               const child = graph.byId.get(id);
@@ -192,8 +192,8 @@ export function FamilyShapes({ data, graph, viewerId, person, editable, nameOf, 
 
       {editable && (
         <div className="shape-row">
-          <h3>Step-parent</h3>
-          <p className="hint">Someone already in the tree, not married to the parent. No marriage line is drawn.</p>
+          <h3>{t(lang, 'stepParent')}</h3>
+          <p className="hint">{t(lang, 'stepHint')}</p>
           <label className="field">
             <span>Child</span>
             <select value={childId} onChange={(e) => setChildId(e.target.value)}>

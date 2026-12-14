@@ -177,7 +177,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
     }
     if (desk) {
       for (const request of desk.requests) {
-        const words = requestWords(request, who);
+        const words = requestWords(request, who, lang);
         rows.push({ id: `in-${request.id}`, filter: 'requests', at: request.createdAt, title: words.title, body: words.body });
       }
       for (const request of desk.sent) {
@@ -222,7 +222,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
     setMore(page.length >= PAGE);
   };
 
-  const waitingClaim = desk?.claim?.state === 'waiting' ? claimWords(desk.claim) : null;
+  const waitingClaim = desk?.claim?.state === 'waiting' ? claimWords(desk.claim, lang) : null;
   const openInvites = desk?.invitations.filter((invitation) => invitation.state === 'open') ?? [];
   const toAnswer = desk?.requests.filter((request) => request.state === 'open') ?? [];
   const sentOpen = desk?.sent.filter((request) => request.state === 'open') ?? [];
@@ -355,7 +355,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
         </div>
       )}
       {toAnswer.map((request) => {
-        const words = requestWords(request, who);
+        const words = requestWords(request, who, lang);
         return (
           <div key={request.id} className="grove-item">
             <h3>{words.title}</h3>

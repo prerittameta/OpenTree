@@ -47,19 +47,17 @@ export function yearOf(d?: string): number | null {
   return v === null ? null : Math.floor(v / 10000);
 }
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-/** "15 August" when the day and month are known. */
+/** DD-MM when the day and month are known. The same in both languages. */
 export function dayMonthOf(d?: string): string | null {
   const v = dateValue(d);
   if (v === null) return null;
   const month = Math.floor(v / 100) % 100;
   const day = v % 100;
   if (!month || !day || month > 12) return null;
-  return `${day} ${MONTHS[month - 1]}`;
+  return `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}`;
 }
 
-/** "15 August" for someone whose birthday is known, with or without the year. */
+/** DD-MM for someone whose birthday is known, with or without the year. */
 export function birthdayOf(p: Person): string | null {
   return dayMonthOf(p.birthDate) ?? (p.birthday ? dayMonthOf(`2000-${p.birthday}`) : null);
 }

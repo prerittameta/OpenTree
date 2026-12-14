@@ -4,7 +4,7 @@ import { fullName, isDeceased, yearOf, type Graph } from '../lib/graph';
 import { shortLabel, type Kinship } from '../lib/kinship';
 import { AVATAR, AVATAR_CY, CARD_H, CARD_W, type Layout } from '../lib/layout';
 import { canSee } from '../lib/privacy';
-import { t } from '../lib/i18n';
+import { fill, t } from '../lib/i18n';
 import { familyTextColor, ringColors } from '../lib/theme';
 import { Avatar } from './Avatar';
 
@@ -48,13 +48,13 @@ const MIN_ZOOM = 0.12;
 const MAX_ZOOM = 2.2;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-const GENERATIONS: Record<number, string> = {
-  [-3]: 'Great-grandparents',
-  [-2]: 'Grandparents',
-  [-1]: 'Parents',
-  1: 'Children',
-  2: 'Grandchildren',
-  3: 'Great-grandchildren',
+const GENERATIONS: Record<number, 'greatGrandparents' | 'grandparents' | 'parents' | 'children' | 'grandchildren' | 'greatGrandchildren'> = {
+  [-3]: 'greatGrandparents',
+  [-2]: 'grandparents',
+  [-1]: 'parents',
+  1: 'children',
+  2: 'grandchildren',
+  3: 'greatGrandchildren',
 };
 
 export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(props, ref) {
@@ -362,14 +362,14 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
               }}
             >
               <Avatar person={p} size={AVATAR} hidden={!visible} colors={ringColors(p, data.families)} />
-              <span className="card-name">{visible ? p.given || 'Unnamed' : 'Private'}</span>
-              <span className="card-sub">{visible ? (years ?? p.surname) : 'Family only'}</span>
+              <span className="card-name">{visible ? p.given || t(lang, 'unnamed') : t(lang, 'privateShort')}</span>
+              <span className="card-sub">{visible ? (years ?? p.surname) : t(lang, 'familyOnly')}</span>
               {relation && (
                 <span className="card-rel" title={relation}>
                   {relation}
                 </span>
               )}
-              {waiting?.get(p.id) && <span className="card-rel card-wait">Waiting for {waiting.get(p.id)} to agree</span>}
+              {waiting?.get(p.id) && <span className="card-rel card-wait">{fill(lang, 'waitAgree', { name: waiting.get(p.id)! })}</span>}
             </button>
           );
         })}
@@ -378,7 +378,7 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
       <div ref={rail} className="rail" aria-hidden="true">
         {layout.rows.map((row) => {
           const diff = row.gen - viewerGen;
-          const text = diff === 0 ? (viewerIsMe ? 'You' : (viewer?.given ?? '')) : GENERATIONS[diff];
+          const text = diff === 0 ? (viewerIsMe ? t(lang, 'you') : (viewer?.given ?? '')) : GENERATIONS[diff] ? t(lang, GENERATIONS[diff]) : '';
           if (!text) return null;
           return (
             <span key={row.gen} className={`rail-label${diff === 0 ? ' is-own' : ''}`} style={{ top: `calc(var(--k) * ${row.y - 16}px)` }}>

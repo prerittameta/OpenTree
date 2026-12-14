@@ -3,8 +3,10 @@ import type { Store } from '../lib/backend';
 import { createInvitation, formatDay, INVITATION_DAYS, mayInvite, mayRemove, removalWords, removePerson, type Issued } from '../lib/family';
 import type { FieldGroup, Gender, Lang, Person, TreeData, Visibility } from '../types';
 import { ageOf, birthdayOf, dayMonthOf, fullName, isDeceased, siblingsOf, yearOf, type Graph } from '../lib/graph';
+import { fill, t, useLanguage, type CopyKey } from '../lib/i18n';
+import { groupLabel } from '../lib/activity';
 import { shortLabel, type Kinship } from '../lib/kinship';
-import { GROUP_LABEL, LEVEL_LABEL, LEVELS, canEdit, canSee, levelFor } from '../lib/privacy';
+import { LEVELS, canEdit, canSee, levelFor } from '../lib/privacy';
 import { storedTime } from '../lib/remote';
 import type { NewRelative, RelativeKind } from '../lib/store';
 import { ringColors } from '../lib/theme';
@@ -50,54 +52,60 @@ type TextField = keyof Pick<
 
 interface FieldSpec {
   key: TextField;
-  label: string;
-  hint?: string;
+  label: CopyKey;
+  hint?: CopyKey;
   long?: boolean;
 }
 
 const FIELDS: Record<FieldGroup, FieldSpec[]> = {
   identity: [
-    { key: 'given', label: 'First name' },
-    { key: 'surname', label: 'Surname' },
-    { key: 'maidenName', label: 'Surname before marriage' },
-    { key: 'nativeName', label: 'Name in your own script', hint: 'अर्जुन शर्मा' },
-    { key: 'nickname', label: 'Name at home', hint: 'Chintu' },
+    { key: 'given', label: 'firstName' },
+    { key: 'surname', label: 'surname' },
+    { key: 'maidenName', label: 'maiden' },
+    { key: 'nativeName', label: 'nativeScript' },
+    { key: 'nickname', label: 'nameAtHome' },
   ],
   about: [
-    { key: 'occupation', label: 'Work' },
-    { key: 'city', label: 'Lives in' },
-    { key: 'bio', label: 'A few lines about them', long: true },
+    { key: 'occupation', label: 'work' },
+    { key: 'city', label: 'livesIn' },
+    { key: 'bio', label: 'bioLines', long: true },
   ],
   heritage: [
-    { key: 'gotra', label: 'Gotra' },
-    { key: 'kuldevta', label: 'Kuldevta or kuldevi' },
-    { key: 'nativeVillage', label: 'Native village' },
-    { key: 'rashi', label: 'Rashi' },
-    { key: 'nakshatra', label: 'Nakshatra' },
+    { key: 'gotra', label: 'gotra' },
+    { key: 'kuldevta', label: 'kuldevta' },
+    { key: 'nativeVillage', label: 'nativeVillage' },
+    { key: 'rashi', label: 'rashi' },
+    { key: 'nakshatra', label: 'nakshatra' },
   ],
   birthday: [
-    { key: 'birthDate', label: 'Date of birth' },
-    { key: 'birthTime', label: 'Time of birth', hint: '05:30, on a 24-hour clock' },
-    { key: 'birthPlace', label: 'Place of birth', hint: 'Town or city' },
+    { key: 'birthDate', label: 'dob' },
+    { key: 'birthTime', label: 'birthTime', hint: 'birthTimeHint' },
+    { key: 'birthPlace', label: 'birthPlace', hint: 'townHint' },
   ],
-  personal: [{ key: 'bloodGroup', label: 'Blood group', hint: 'B+' }],
+  personal: [{ key: 'bloodGroup', label: 'blood' }],
   contact: [
-    { key: 'phone', label: 'Phone', hint: '+91 …' },
-    { key: 'whatsapp', label: 'WhatsApp number' },
-    { key: 'email', label: 'Email' },
-    { key: 'instagram', label: 'Instagram', hint: 'username' },
-    { key: 'facebook', label: 'Facebook', hint: 'username or link' },
-    { key: 'linkedin', label: 'LinkedIn', hint: 'username or link' },
+    { key: 'phone', label: 'phone' },
+    { key: 'whatsapp', label: 'whatsapp' },
+    { key: 'email', label: 'email' },
+    { key: 'instagram', label: 'instagram', hint: 'userHint' },
+    { key: 'facebook', label: 'facebook', hint: 'userOrLink' },
+    { key: 'linkedin', label: 'linkedin', hint: 'userOrLink' },
   ],
 };
 
 const GROUPS: FieldGroup[] = ['identity', 'about', 'heritage', 'birthday', 'personal', 'contact'];
 
-const HIDDEN_NOTE: Record<Visibility, string> = {
-  me: 'keeps this private',
-  close: 'shares this with close family only',
-  family: 'shares this only within their own family',
-  linked: 'shares this with linked families',
+const HIDDEN_NOTE: Record<Visibility, CopyKey> = {
+  me: 'hideMe',
+  close: 'hideClose',
+  family: 'hideFamily',
+  linked: 'hideLinked',
+};
+const LEVEL_KEY: Record<Visibility, CopyKey> = {
+  me: 'onlyMe',
+  close: 'closeFamily',
+  family: 'myFamily',
+  linked: 'linkedFamilies',
 };
 
 async function squarePhoto(file: File): Promise<string> {
@@ -172,7 +180,7 @@ export function ProfilePanel(props: Props) {
   const colors = ringColors(person, data.families);
   const nameOf = (id: string) => {
     const p = graph.byId.get(id)!;
-    return canSee(data, graph, viewerId, p, 'identity') ? p.given || 'Unnamed' : 'Private';
+    return canSee(data, graph, viewerId, p, 'identity') ? p.given || t(lang, 'unnamed') : t(lang, 'privateShort');
   };
 
   const parents = graph.parents.get(person.id) ?? [];
@@ -182,26 +190,26 @@ export function ProfilePanel(props: Props) {
 
   const header = (
     <header className="panel-head">
-      <button type="button" className="icon-button panel-close" onClick={onClose} aria-label="Close profile">
+      <button type="button" className="icon-button panel-close" onClick={onClose} aria-label={t(lang, 'closeProfile')}>
         <Icon name="close" />
       </button>
       <Avatar person={mode === 'edit' ? draft : person} size={92} colors={colors} hidden={!named} />
       <div className="panel-title">
-        <h2>{named ? fullName(person) : 'Private profile'}</h2>
+        <h2>{named ? fullName(person) : t(lang, 'privateProfile')}</h2>
         {named && person.nativeName && <p className="panel-native">{person.nativeName}</p>}
         {!!props.waitingNames?.length && <HoldNote names={props.waitingNames} />}
         {isSelf ? (
-          <p className="panel-kin">{viewerId === data.meId ? 'This is you' : `You are viewing as ${person.given}`}</p>
+          <p className="panel-kin">{viewerId === data.meId ? t(lang, 'you') : fill(lang, 'seeAs', { name: person.given })}</p>
         ) : kin ? (
           <p className={`panel-kin${kin.named ? '' : ' is-spelled'}`}>
             {kin.named ? <span className="kin-hindi">{shortLabel(kin, lang)}</span> : lang === 'hi' && <span className="kin-hindi">{kin.hi}</span>}
           </p>
         ) : (
-          <p className="panel-kin">Not connected to {viewer?.given ?? 'you'} yet</p>
+          <p className="panel-kin">{lang === 'hi' ? `${viewer?.given ?? t(lang, 'you')} से अभी जुड़े नहीं` : `Not connected to ${viewer?.given ?? 'you'} yet`}</p>
         )}
         {!isSelf && kin && (
           <p className="panel-chain">
-            {viewer?.given}’s {kin.descEn}
+            {lang === 'hi' ? `${viewer?.given ?? ''} की ${kin.descHi}` : `${viewer?.given}’s ${kin.descEn}`}
           </p>
         )}
       </div>
@@ -252,7 +260,7 @@ export function ProfilePanel(props: Props) {
         <div className="panel-body">
           <label className="photo-pick">
             <Icon name="camera" />
-            {draft.photo ? 'Change photo' : 'Add a photo'}
+            {draft.photo ? t(lang, 'changePhoto') : t(lang, 'addPhoto')}
             <input
               type="file"
               accept="image/*"
@@ -277,34 +285,34 @@ export function ProfilePanel(props: Props) {
           {GROUPS.map((group) => !sees(group) ? (
             <p key={group} className="locked">
               <Icon name="lock" size={15} />
-              {GROUP_LABEL[group]}: {person.given || 'this person'} {HIDDEN_NOTE[levelFor(person, group)]}, so you cannot change it here.
+              {fill(lang, 'cannotChange', { group: groupLabel(group, lang), name: person.given || t(lang, 'thisPerson'), note: t(lang, HIDDEN_NOTE[levelFor(person, group)]) })}
             </p>
           ) : group === 'birthday' && !sees('personal') ? (
             <p key={group} className="locked">
               <Icon name="lock" size={15} />
-              {GROUP_LABEL[group]}: only someone who can also see {person.given || 'this person'}’s year of birth can change the date, time or place.
+              {fill(lang, 'birthdayLocked', { group: groupLabel(group, lang), name: person.given || t(lang, 'thisPerson') })}
             </p>
           ) : (
             <fieldset key={group} className="edit-group">
-              <legend>{GROUP_LABEL[group]}</legend>
+              <legend>{groupLabel(group, lang)}</legend>
               <label className="who">
                 <Icon name="eye" size={15} />
-                <span>Who can see this</span>
+                <span>{t(lang, 'whoCanSee')}</span>
                 <select value={levelFor(draft, group)} onChange={(e) => setLevel(group, e.target.value as Visibility)}>
                   {LEVELS.filter((l) => group !== 'identity' || l === 'family' || l === 'linked').map((l) => (
                     <option key={l} value={l}>
-                      {LEVEL_LABEL[l]}
+                      {t(lang, LEVEL_KEY[l])}
                     </option>
                   ))}
                 </select>
               </label>
-              {group === 'personal' && <p className="hint">Birth year and age follow this setting too.</p>}
+              {group === 'personal' && <p className="hint">{t(lang, 'birthFollows')}</p>}
 
               {FIELDS[group].map((f) =>
                 f.key === 'birthDate' ? (
                   <DateField
                     key={f.key}
-                    label={f.label}
+                    label={t(lang, f.label)}
                     value={draft.birthDate ?? ''}
                     original={person.birthDate ?? ''}
                     onChange={(stored, valid) => {
@@ -314,11 +322,11 @@ export function ProfilePanel(props: Props) {
                   />
                 ) : (
                   <label key={f.key} className="field">
-                    <span>{f.label}</span>
+                    <span>{t(lang, f.label)}</span>
                     {f.long ? (
                       <textarea rows={3} value={draft[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)} />
                     ) : (
-                      <input type="text" value={draft[f.key] ?? ''} placeholder={f.hint} onChange={(e) => set(f.key, e.target.value)} />
+                      <input type="text" value={draft[f.key] ?? ''} placeholder={f.hint ? t(lang, f.hint) : undefined} onChange={(e) => set(f.key, e.target.value)} />
                     )}
                   </label>
                 ),
@@ -327,21 +335,21 @@ export function ProfilePanel(props: Props) {
               {group === 'identity' && (
                 <>
                   <label className="field">
-                    <span>Gender</span>
+                    <span>{t(lang, 'gender')}</span>
                     <select value={draft.gender} onChange={(e) => setDraft((d) => ({ ...d, gender: e.target.value as Gender }))}>
-                      <option value="m">Male</option>
-                      <option value="f">Female</option>
-                      <option value="o">Other</option>
+                      <option value="m">{t(lang, 'male')}</option>
+                      <option value="f">{t(lang, 'female')}</option>
+                      <option value="o">{t(lang, 'other')}</option>
                     </select>
                   </label>
                   <label className="check">
                     <input type="checkbox" checked={isDeceased(draft)} disabled={!mayRecordPassing} onChange={(e) => setDraft((d) => ({ ...d, deceased: e.target.checked, deathDate: e.target.checked ? d.deathDate : undefined }))} />
-                    <span>Has passed away</span>
+                    <span>{t(lang, 'passedAway')}</span>
                   </label>
-                  {!mayRecordPassing && <p className="hint">Only someone who can see {person.given || 'this person'}’s age and blood group can record that they have passed away.</p>}
+                  {!mayRecordPassing && <p className="hint">{fill(lang, 'canRecordPassing', { name: person.given || t(lang, 'thisPerson') })}</p>}
                   {isDeceased(draft) && (
                     <DateField
-                      label="Date of passing"
+                      label={t(lang, 'dateOfPassing')}
                       value={draft.deathDate ?? ''}
                       original={person.deathDate ?? ''}
                       onChange={(stored, valid) => {
@@ -365,10 +373,10 @@ export function ProfilePanel(props: Props) {
             </div>
           )}
           <button type="button" className="button" disabled={saving} onClick={() => { setDraft(person); setDatesOk({ birth: true, death: true }); setMode('view'); setError([]); setPartly(false); }}>
-            {partly ? 'Done' : 'Cancel'}
+            {partly ? t(lang, 'done') : t(lang, 'cancel')}
           </button>
           <button type="button" className="button is-primary" disabled={saving} onClick={save}>
-            {saving ? 'Saving…' : 'Save changes'}
+            {saving ? t(lang, 'saving') : t(lang, 'saveChanges')}
           </button>
         </footer>
       </aside>
@@ -395,10 +403,10 @@ export function ProfilePanel(props: Props) {
     if (!sees(group)) {
       return (
         <section key={group} className="section is-hidden">
-          <h3>{GROUP_LABEL[group]}</h3>
+          <h3>{groupLabel(group, lang)}</h3>
           <p className="locked">
             <Icon name="lock" size={15} />
-            {person.given || 'This person'} {HIDDEN_NOTE[level]}.
+            {person.given || t(lang, 'thisPerson')} {t(lang, HIDDEN_NOTE[level])}.
           </p>
         </section>
       );
@@ -407,8 +415,8 @@ export function ProfilePanel(props: Props) {
     return (
       <section key={group} className="section">
         <h3>
-          {GROUP_LABEL[group]}
-          {editable && <span className="level">{LEVEL_LABEL[level]}</span>}
+          {groupLabel(group, lang)}
+          {editable && <span className="level">{t(lang, LEVEL_KEY[level])}</span>}
         </h3>
         <dl>{shown}</dl>
       </section>
@@ -430,66 +438,66 @@ export function ProfilePanel(props: Props) {
     );
 
   return (
-    <aside className="panel" aria-label={named ? fullName(person) : 'Private profile'}>
+    <aside className="panel" aria-label={named ? fullName(person) : t(lang, 'privateProfile')}>
       {header}
       <div className="panel-body">
         <div className="actions">
           {!isSelf && kin && (
             <button type="button" className="button is-primary" onClick={props.onShowPath}>
-              <Icon name="relation" /> Show how we are related
+              <Icon name="relation" /> {t(lang, 'showRelated')}
             </button>
           )}
           {!isSelf && named && (
             <button type="button" className="button" onClick={props.onViewAs}>
-              <Icon name="eye" /> See the tree as {person.given}
+              <Icon name="eye" /> {fill(lang, 'seeAs', { name: person.given })}
             </button>
           )}
           {editable && (
             <button type="button" className="button" onClick={() => { setDraft(person); setDatesOk({ birth: true, death: true }); setError([]); setMode('edit'); }}>
-              <Icon name="edit" /> Edit
+              <Icon name="edit" /> {t(lang, 'edit')}
             </button>
           )}
         </div>
 
         {named &&
           section('identity', [
-            person.nickname && <Row key="n" label="Name at home">{person.nickname}</Row>,
-            person.maidenName && <Row key="m" label="Before marriage">{person.maidenName}</Row>,
-            isDeceased(person) && <Row key="d" label="Passed away">{person.deathDate ? (dayMonthOf(person.deathDate) ? `${dayMonthOf(person.deathDate)} ${yearOf(person.deathDate)}` : yearOf(person.deathDate)) : 'Date not recorded'}</Row>,
+            person.nickname && <Row key="n" label={t(lang, 'nameAtHome')}>{person.nickname}</Row>,
+            person.maidenName && <Row key="m" label={t(lang, 'beforeMarriage')}>{person.maidenName}</Row>,
+            isDeceased(person) && <Row key="d" label={t(lang, 'passedLabel')}>{person.deathDate ? (dayMonthOf(person.deathDate) ? `${dayMonthOf(person.deathDate)} ${yearOf(person.deathDate)}` : yearOf(person.deathDate)) : t(lang, 'dateNotRecorded')}</Row>,
           ])}
         {named &&
           section('about', [
-            person.occupation && <Row key="o" label="Work">{person.occupation}</Row>,
-            person.city && <Row key="c" label="Lives in">{person.city}</Row>,
-            person.bio && <Row key="b" label="About">{person.bio}</Row>,
+            person.occupation && <Row key="o" label={t(lang, 'work')}>{person.occupation}</Row>,
+            person.city && <Row key="c" label={t(lang, 'livesIn')}>{person.city}</Row>,
+            person.bio && <Row key="b" label={t(lang, 'aboutThem')}>{person.bio}</Row>,
           ])}
         {named &&
           section('heritage', [
-            person.gotra && <Row key="g" label="Gotra">{person.gotra}</Row>,
-            person.kuldevta && <Row key="k" label="Kuldevta or kuldevi">{person.kuldevta}</Row>,
-            person.nativeVillage && <Row key="v" label="Native village">{person.nativeVillage}</Row>,
-            person.rashi && <Row key="r" label="Rashi">{person.rashi}</Row>,
-            person.nakshatra && <Row key="n" label="Nakshatra">{person.nakshatra}</Row>,
+            person.gotra && <Row key="g" label={t(lang, 'gotra')}>{person.gotra}</Row>,
+            person.kuldevta && <Row key="k" label={t(lang, 'kuldevta')}>{person.kuldevta}</Row>,
+            person.nativeVillage && <Row key="v" label={t(lang, 'nativeVillage')}>{person.nativeVillage}</Row>,
+            person.rashi && <Row key="r" label={t(lang, 'rashi')}>{person.rashi}</Row>,
+            person.nakshatra && <Row key="n" label={t(lang, 'nakshatra')}>{person.nakshatra}</Row>,
           ])}
         {named &&
           section('birthday', [
-            dayMonth && <Row key="b" label="Birthday">{dayMonth}</Row>,
-            person.birthTime && <Row key="t" label="Time of birth">{person.birthTime}</Row>,
-            person.birthPlace && <Row key="p" label="Place of birth">{person.birthPlace}</Row>,
+            dayMonth && <Row key="b" label={t(lang, 'birthday')}>{dayMonth}</Row>,
+            person.birthTime && <Row key="t" label={t(lang, 'birthTime')}>{person.birthTime}</Row>,
+            person.birthPlace && <Row key="p" label={t(lang, 'birthPlace')}>{person.birthPlace}</Row>,
           ])}
         {named &&
           section('personal', [
-            birthYear && <Row key="y" label={isDeceased(person) ? 'Born' : 'Born in'}>{birthYear}{age !== null && (isDeceased(person) ? `, lived ${age} years` : `, ${age} years old`)}</Row>,
-            person.bloodGroup && <Row key="b" label="Blood group">{person.bloodGroup}</Row>,
+            birthYear && <Row key="y" label={t(lang, isDeceased(person) ? 'born' : 'bornIn')}>{birthYear}{age !== null && fill(lang, isDeceased(person) ? 'livedYears' : 'yearsOld', { age: String(age) })}</Row>,
+            person.bloodGroup && <Row key="b" label={t(lang, 'blood')}>{person.bloodGroup}</Row>,
           ])}
         {named &&
           section('contact', [
-            person.phone && <Row key="p" label="Phone"><a href={`tel:${person.phone.replace(/[^\d+]/g, '')}`}>{person.phone}</a></Row>,
-            waDigits && <Row key="w" label="WhatsApp"><a href={`https://wa.me/${waDigits}`} target="_blank" rel="noreferrer">Send a message</a></Row>,
-            person.email && <Row key="e" label="Email">{PLAIN_EMAIL.test(person.email) ? <a href={`mailto:${person.email}`}>{person.email}</a> : person.email}</Row>,
-            person.instagram && <Row key="i" label="Instagram"><Social site="instagram" value={person.instagram} /></Row>,
-            person.facebook && <Row key="f" label="Facebook"><Social site="facebook" value={person.facebook} /></Row>,
-            person.linkedin && <Row key="l" label="LinkedIn"><Social site="linkedin" value={person.linkedin} /></Row>,
+            person.phone && <Row key="p" label={t(lang, 'phone')}><a href={`tel:${person.phone.replace(/[^\d+]/g, '')}`}>{person.phone}</a></Row>,
+            waDigits && <Row key="w" label={t(lang, 'whatsapp')}><a href={`https://wa.me/${waDigits}`} target="_blank" rel="noreferrer">{t(lang, 'sendMessage')}</a></Row>,
+            person.email && <Row key="e" label={t(lang, 'email')}>{PLAIN_EMAIL.test(person.email) ? <a href={`mailto:${person.email}`}>{person.email}</a> : person.email}</Row>,
+            person.instagram && <Row key="i" label={t(lang, 'instagram')}><Social site="instagram" value={person.instagram} /></Row>,
+            person.facebook && <Row key="f" label={t(lang, 'facebook')}><Social site="facebook" value={person.facebook} /></Row>,
+            person.linkedin && <Row key="l" label={t(lang, 'linkedin')}><Social site="linkedin" value={person.linkedin} /></Row>,
           ])}
         {!named && (
           <p className="locked">
@@ -499,12 +507,12 @@ export function ProfilePanel(props: Props) {
         )}
 
         <section className="section">
-          <h3>Family</h3>
-          {people('Parents', parents)}
-          {people(partners.length > 1 ? 'Partners' : 'Partner', partners)}
-          {people('Siblings', siblings)}
-          {people('Children', children)}
-          {!parents.length && !partners.length && !children.length && <p className="hint">No relatives added yet.</p>}
+          <h3>{t(lang, 'family')}</h3>
+          {people(t(lang, 'parents'), parents)}
+          {people(t(lang, partners.length > 1 ? 'partners' : 'partner'), partners)}
+          {people(t(lang, 'siblings'), siblings)}
+          {people(t(lang, 'children'), children)}
+          {!parents.length && !partners.length && !children.length && <p className="hint">{t(lang, 'noRelatives')}</p>}
         </section>
 
         {mayInvite(data, graph, viewerId, person) && <InviteSection person={person} store={props.store} />}
@@ -522,25 +530,25 @@ export function ProfilePanel(props: Props) {
 
         {editable ? (
           <section className="section">
-            <h3>Add a relative of {person.given || 'this person'}</h3>
+            <h3>{fill(lang, 'addRelativeOf', { name: person.given || t(lang, 'thisPerson') })}</h3>
             <div className="chips">
               <button type="button" className="chip is-add" disabled={parents.length >= 2} onClick={() => setMode('parent')}>
-                <Icon name="plus" size={14} /> Parent
+                <Icon name="plus" size={14} /> {t(lang, 'addParent')}
               </button>
               <button type="button" className="chip is-add" onClick={() => setMode('partner')}>
-                <Icon name="plus" size={14} /> Partner
+                <Icon name="plus" size={14} /> {t(lang, 'partner')}
               </button>
               <button type="button" className="chip is-add" disabled={!parents.length} onClick={() => setMode('sibling')}>
-                <Icon name="plus" size={14} /> Sibling
+                <Icon name="plus" size={14} /> {t(lang, 'addSibling')}
               </button>
               <button type="button" className="chip is-add" onClick={() => setMode('child')}>
-                <Icon name="plus" size={14} /> Child
+                <Icon name="plus" size={14} /> {t(lang, 'addChild')}
               </button>
             </div>
-            {!parents.length && <p className="hint">Add a parent first, then siblings can be added.</p>}
+            {!parents.length && <p className="hint">{t(lang, 'addParentFirst')}</p>}
           </section>
         ) : (
-          <p className="hint">Only {person.given || 'this person'}, a child’s parents and the admins of their family can change this profile.</p>
+          <p className="hint">{fill(lang, 'onlyEditors', { name: person.given || t(lang, 'thisPerson') })}</p>
         )}
 
         {mayRemove(data, graph, viewerId, person) && (
@@ -615,10 +623,11 @@ function InviteSection({ person, store }: { person: Person; store: Store }) {
 
 /** Removing someone, after a plain question that names them and says they can be brought back. */
 function RemoveSection({ person, isMe, store, onRemoved }: { person: Person; isMe: boolean; store: Store; onRemoved(name: string): void }) {
+  const { lang } = useLanguage();
   const { busy, error, run, clear } = useAction('remove');
   const [asking, setAsking] = useState(false);
   const name = person.given || 'this person';
-  const words = removalWords(fullName(person) || name, isMe);
+  const words = removalWords(fullName(person) || name, isMe, lang);
 
   if (!asking) {
     return (

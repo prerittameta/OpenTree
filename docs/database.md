@@ -269,15 +269,10 @@ An earlier project in Sydney (`ap-southeast-2`) received the first migration on 
 
 ## What the app cannot show yet
 
-The prototype's screens and its tree format (`src/types.ts`) know one kind of couple and one kind of parent. Until they are extended, the app cannot show or record:
+The screens now show several marriages in order, marriages that ended, partners who did not marry, and a step-parent recorded on their own ([Family shapes on the screens](shapes.md)). They still cannot show or record:
 
-- which of someone's marriages came first, second or third;
-- that a marriage has ended, or how. A former husband or wife would be drawn and named as a current one;
-- that two partners are not married;
-- a step-parent recorded on their own. The app names a step-parent only when they are married to a parent;
-- that two parents have parted. The prototype draws a couple line between any two people who share a child;
-- a couple or a parent the viewer may not see. The prototype expects the whole tree, and the server sends only the visible part;
-- gender and age order from where the server now keeps them: gender on the card, and the order of siblings as a number rather than a date of birth;
+- that two parents have parted when no marriage between them is recorded. The tree draws a couple line between any two people who share a child;
+- a couple or a parent the viewer may not see. The tree is drawn from the part the server sends;
 - the date of birth as two separately shared parts. The edit form has one field for it.
 
 A child with one known parent already works in the prototype.

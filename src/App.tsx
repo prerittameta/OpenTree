@@ -184,7 +184,10 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
     if (selectedId) canvas.current?.focus(selectedId);
   }, [selectedId, narrow]);
 
+  const shownAs = useRef(viewerId);
   useEffect(() => {
+    if (shownAs.current === viewerId) return;
+    shownAs.current = viewerId;
     canvas.current?.focus(viewerId);
   }, [viewerId]);
 
@@ -204,7 +207,8 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
     return () => {
       current = false;
     };
-  }, [backend]);
+    // The tree is read again after anything is added or answered, so the notes of waiting profiles follow it.
+  }, [backend, data]);
 
   /** Something that changes the tree was done in a screen of its own: read the tree again. */
   const refresh = useCallback(async () => {

@@ -73,6 +73,8 @@ interface Block {
   /** One row, or two when someone has three or more marriages. */
   lines: string[][];
   order: string[];
+  /** Where the person with several marriages stands in the first row; later rows start under the spouse to their right. */
+  hubAt?: number;
   /** The member whose parents this block hangs under. */
   anchor?: string;
   parent?: Block;
@@ -85,8 +87,12 @@ function lineWidth(line: string[]) {
   return line.length * CARD_W + Math.max(0, line.length - 1) * PARTNER_GAP;
 }
 
+function secondRowOffset(b: Block) {
+  return ((b.hubAt ?? 0) + 1) * (CARD_W + PARTNER_GAP);
+}
+
 function blockWidth(b: Block) {
-  return Math.max(...b.lines.map(lineWidth));
+  return Math.max(...b.lines.map((line, row) => (row === 0 ? lineWidth(line) : secondRowOffset(b) + lineWidth(line))));
 }
 
 /** Everyone recorded as a couple with this person, including a marriage that ended. */
@@ -244,17 +250,22 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
     } else {
       const inBlock = (id: string) => beside(g, id).filter((x) => m.includes(x));
       const hub = [...m].sort((x, y) => inBlock(y).length - inBlock(x).length || (x === b.anchor ? -1 : y === b.anchor ? 1 : 0))[0];
-      const side = (spouse: string) => {
+      const placeOf = (spouse: string) => {
         const u = g.unions.find((item) => item.key === pairKey(hub, spouse));
-        const place = u ? (u.a === hub ? u.orderA : u.orderB) : undefined;
-        return (place ?? 0) * 1e9 + (unionOrder.get(pairKey(hub, spouse)) ?? 0);
+        return u ? (u.a === hub ? u.orderA : u.orderB) : undefined;
       };
-      const spouses = inBlock(hub).sort((x, y) => side(x) - side(y));
+      const hubSpouses = inBlock(hub);
+      // A marriage whose place this viewer cannot see is not put first: order by date unless every place is known.
+      const allPlaced = hubSpouses.every((spouse) => placeOf(spouse) !== undefined);
+      const side = (spouse: string) =>
+        (allPlaced ? placeOf(spouse)! : 0) * 1e9 + (unionOrder.get(pairKey(hub, spouse)) ?? 0);
+      const spouses = hubSpouses.sort((x, y) => side(x) - side(y));
       const rest = m.filter((x) => x !== hub && !spouses.includes(x));
       // First marriage on the left of the person, the next on the right. A third marriage takes a second row.
       const first = [spouses[0], hub, spouses[1], ...rest].filter((id): id is string => !!id);
       const more = spouses.slice(2);
       b.lines = more.length ? [first, more] : [first];
+      b.hubAt = first.indexOf(hub);
       b.order = b.lines.flat();
     }
   }
@@ -286,7 +297,7 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
   const cards = new Map<string, CardPos>();
   const place = (b: Block, left: number) => {
     b.lines.forEach((line, row) => {
-      const start = left + (b.width - lineWidth(line)) / 2;
+      const start = row === 0 ? left + (b.width - lineWidth(b.lines[0])) / 2 : left + (b.width - lineWidth(b.lines[0])) / 2 + secondRowOffset(b);
       line.forEach((id, i) => {
         const generation = gen.get(id)!;
         cards.set(id, {
@@ -328,10 +339,23 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
   const knots = new Map<string, Pt>();
   for (const u of g.unions) {
     if (!cards.has(u.a) || !cards.has(u.b)) continue;
+    const ca = cards.get(u.a)!;
+    const cb = cards.get(u.b)!;
+    const kind = u.ended === 'parted' ? 'parted' : u.married || u.implied ? 'married' : 'partner';
+    if (ca.y !== cb.y) {
+      // A marriage on the second row: the line leaves the foot of the upper card and meets the top of the lower one.
+      const [up, down] = ca.y < cb.y ? [ca, cb] : [cb, ca];
+      const from = { x: up.x + CARD_W / 2, y: up.y + CARD_H - 4 };
+      const to = { x: down.x + CARD_W / 2, y: down.y + AVATAR_CY - AVATAR / 2 - 4 };
+      // A quarter of the way along, so it does not land on the children's line of the marriage beside it.
+      const knot = { x: from.x + (to.x - from.x) / 4, y: from.y + (to.y - from.y) / 4 };
+      knots.set(u.key, knot);
+      couples.push({ key: u.key, a: u.a, b: u.b, from, to, knot, kind });
+      continue;
+    }
     const [l, r] = centre(u.a).x <= centre(u.b).x ? [centre(u.a), centre(u.b)] : [centre(u.b), centre(u.a)];
     const knot = { x: (l.x + r.x) / 2, y: Math.max(l.y, r.y) };
     knots.set(u.key, knot);
-    const kind = u.ended === 'parted' ? 'parted' : u.married || u.implied ? 'married' : 'partner';
     couples.push({
       key: u.key,
       a: u.a,

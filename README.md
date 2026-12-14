@@ -116,7 +116,7 @@ Relation names live in `src/data/kinshipTerms.ts` as a table keyed by the chain 
 
 ## Limits for now
 
-- The server knows more than the screens can show: several marriages in order, marriages that ended, partners who never married, step-parents. [The list is here](docs/sign-in.md#what-the-screens-cannot-show-yet).
+- The server knows a little more than the screens can show. [The list is here](docs/sign-in.md#what-the-screens-cannot-show-yet). [How marriages, partners and step-parents are drawn](docs/shapes.md).
 - Relation names cover the common Hindi terms. Usage differs between regions and communities.
 
 ## Licence

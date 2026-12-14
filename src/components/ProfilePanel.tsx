@@ -481,6 +481,7 @@ export function ProfilePanel(props: Props) {
         <FamilyShapes
           data={data}
           graph={graph}
+          viewerId={viewerId}
           person={person}
           editable={editable}
           nameOf={nameOf}

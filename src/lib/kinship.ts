@@ -139,7 +139,7 @@ function build(g: Graph, seen: Map<string, Hop | null>, from: string, to: string
     } else if (edges[i] === 'step') {
       const up = g.stepParents.get(here)?.includes(next);
       const gender = g.byId.get(next)?.gender;
-      steps.push({ code: up ? (gender === 'f' ? 'SM' : 'SF') : codeFor(g, next, 'child'), age: '', to: next });
+      steps.push({ code: up ? (gender === 'f' ? 'SM' : 'SF') : gender === 'f' ? 'SD' : 'SS', age: '', to: next });
     } else {
       steps.push({ code: codeFor(g, next, 'spouse'), age: '', to: next });
     }
@@ -187,10 +187,12 @@ function spouseWords(g: Graph, from: string, to: string): [string, string, strin
   const mine = g.unions.filter((item) => (item.a === from || item.b === from) && !item.implied);
   if (mine.length < 2) return null;
   const place = (item: (typeof mine)[number]) => (item.a === from ? item.orderA : item.orderB);
+  // Number the marriages only when the viewer can see enough to put every one in order.
+  const byPlace = mine.every((item) => place(item) !== undefined);
+  const byDate = mine.every((item) => !!item.marriedOn);
+  if (!byPlace && !byDate) return null;
   const ranked = [...mine].sort((x, y) => {
-    const px = place(x);
-    const py = place(y);
-    if (px !== undefined && py !== undefined && px !== py) return px - py;
+    if (byPlace && place(x) !== place(y)) return place(x)! - place(y)!;
     return (x.marriedOn ?? '').localeCompare(y.marriedOn ?? '');
   });
   const index = ranked.findIndex((item) => item.key === u.key);

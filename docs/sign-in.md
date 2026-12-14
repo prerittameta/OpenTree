@@ -132,10 +132,6 @@ The Supabase tool takes the database address on its command line, as it does whe
 
 The server holds more than the prototype's screens know how to show. Until they are extended:
 
-- **Which marriage came first, second or third**, and whether a couple is married or not. Every couple is drawn the same way.
-- **That a marriage ended.** A couple that divorced or separated is not drawn as a couple and the two are not named as husband and wife; nothing says they once were. A marriage that ended when a partner died is drawn as before.
-- **Step-parents recorded on their own.** The app names a step-parent only when they are married to a parent.
-- **Setting the order of siblings.** The app reads the order but has no screen to set it. A relative added from the app has no place among their siblings yet; until someone sets it, the app falls back on the dates of birth it can see, and otherwise says "brother" rather than "elder brother".
 - **The date of birth as two separately shared parts.** The edit form has one field. Someone who may see the birthday but not the year, such as an admin who is not close family, sees the day and month but cannot change the date.
 - **Removing a person**, or correcting a parent or partner link. The server allows neither yet.
 - **Who has an account.** The server does not say, so the app cannot tell beforehand that a change to someone's profile will be refused; it tries and reports.

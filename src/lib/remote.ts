@@ -198,6 +198,7 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
     const marriedOn = text(known?.married_on);
     if (marriedOn) union.marriedOn = marriedOn;
     if (known?.kind === 'partners') union.married = false;
+    else if (known?.kind === 'married') union.married = true;
     if (typeof known?.partner_a_order === 'number') union.orderA = known.partner_a_order;
     if (typeof known?.partner_b_order === 'number') union.orderB = known.partner_b_order;
     if (known?.ended_by === 'divorce' || known?.ended_by === 'separation' || known?.ended_by === 'death') union.endedHow = known.ended_by;

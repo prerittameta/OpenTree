@@ -110,6 +110,8 @@ export const TERMS: Record<string, Term> = {
   // A step-parent who is not married to a parent.
   SF: ['सौतेले पिता', 'Sautele Pita', 'step-father'],
   SM: ['सौतेली माँ', 'Sauteli Maa', 'step-mother'],
+  SS: ['सौतेला बेटा', 'Sautela Beta', 'stepson'],
+  SD: ['सौतेली बेटी', 'Sauteli Beti', 'stepdaughter'],
 
   'F.W': ['सौतेली माँ', 'Sauteli Maa', 'stepmother'],
   'M.H': ['सौतेले पिता', 'Sautele Pita', 'stepfather'],
@@ -173,6 +175,8 @@ export const WORDS: Record<string, Word> = {
   SZ: { en: 'step-sister', hi: 'स्टेप बहन', oblique: 'स्टेप बहन', feminine: true, honorific: false },
   SF: { en: 'step-father', hi: 'सौतेले पिता', oblique: 'सौतेले पिता', feminine: false, honorific: true },
   SM: { en: 'step-mother', hi: 'सौतेली माँ', oblique: 'सौतेली माँ', feminine: true, honorific: false },
+  SS: { en: 'stepson', hi: 'सौतेला बेटा', oblique: 'सौतेले बेटे', feminine: false, honorific: false },
+  SD: { en: 'stepdaughter', hi: 'सौतेली बेटी', oblique: 'सौतेली बेटी', feminine: true, honorific: false },
   W: { en: 'wife', hi: 'पत्नी', oblique: 'पत्नी', feminine: true, honorific: false },
   E: { en: 'spouse', hi: 'जीवनसाथी', oblique: 'जीवनसाथी', feminine: false, honorific: true },
 };

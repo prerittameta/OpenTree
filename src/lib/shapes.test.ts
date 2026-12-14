@@ -117,6 +117,52 @@ describe('layout of family shapes', () => {
   });
 });
 
+describe('what a viewer who cannot see every marriage is told', () => {
+  it('does not number marriages whose order is not known', () => {
+    const data = tree(
+      [person('dinesh', 'm'), person('anita', 'f'), person('rashmi', 'f')],
+      [
+        { id: 'u1', a: 'dinesh', b: 'anita' },
+        { id: 'u2', a: 'dinesh', b: 'rashmi', marriedOn: '1999', orderA: 2, orderB: 1 },
+      ],
+    );
+    const g = buildGraph(data);
+    expect(kinshipBetween(g, 'dinesh', 'anita')!.en).toBe('wife');
+    expect(kinshipBetween(g, 'dinesh', 'rashmi')!.en).toBe('wife');
+  });
+
+  it('calls a step-parent’s child a stepson, not a son', () => {
+    const data = tree([person('mohan', 'm'), person('dev', 'm', [], ['mohan'])], []);
+    expect(kinshipBetween(buildGraph(data), 'mohan', 'dev')!.en).toBe('stepson');
+  });
+});
+
+describe('a third marriage', () => {
+  it('sits on a second row under the spouse beside the person, joined by a line that ends on both cards', () => {
+    const data = tree(
+      [person('dinesh', 'm'), person('a', 'f'), person('b', 'f'), person('c', 'f'), person('kid', 'm', ['dinesh', 'c'])],
+      [
+        { id: 'u1', a: 'dinesh', b: 'a', marriedOn: '1990', orderA: 1, orderB: 1 },
+        { id: 'u2', a: 'dinesh', b: 'b', marriedOn: '1995', orderA: 2, orderB: 1 },
+        { id: 'u3', a: 'dinesh', b: 'c', marriedOn: '2000', orderA: 3, orderB: 1 },
+      ],
+    );
+    const layout = computeLayout(data, buildGraph(data));
+    const dinesh = layout.cards.get('dinesh')!;
+    const b = layout.cards.get('b')!;
+    const c = layout.cards.get('c')!;
+    expect(c.y).toBeGreaterThan(dinesh.y);
+    expect(c.x).toBe(b.x);
+    const line = layout.couples.find((l) => l.key.includes('c'))!;
+    expect(line.from.y).toBeLessThan(line.to.y);
+    expect(line.to.y).toBeLessThan(c.y + 100);
+    // The child hangs from the knot of the third marriage, which is clear of the third spouse's card.
+    const hang = layout.childLinks.get('kid')!;
+    expect(hang.from).toEqual(line.knot);
+    expect(line.knot.x).toBeLessThan(c.x);
+  });
+});
+
 describe('the sample still lays out', () => {
   it('places the two wives of Dinesh on his row', () => {
     const data = sampleData();

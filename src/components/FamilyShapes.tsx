@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Store } from '../lib/backend';
 import { Refusal } from '../lib/backend';
 import { fullName, type Graph } from '../lib/graph';
+import { canSee } from '../lib/privacy';
 import { explain } from '../lib/remote';
 import type { Person, TreeData } from '../types';
 
@@ -19,6 +20,8 @@ export function HoldNote({ names }: { names: string[] }) {
 interface Props {
   data: TreeData;
   graph: Graph;
+  /** Whose eyes the tree is seen through. */
+  viewerId: string;
   person: Person;
   /** True when this viewer may change the profile. */
   editable: boolean;
@@ -37,11 +40,11 @@ const HOW = [
  * Recording a marriage that ended, a step-parent, and the order of children.
  * The server decides who may. A refusal is shown in its own words.
  */
-export function FamilyShapes({ data, graph, person, editable, nameOf, store, onChanged }: Props) {
+export function FamilyShapes({ data, graph, viewerId, person, editable, nameOf, store, onChanged }: Props) {
   const unions = data.unions.filter((u) => u.a === person.id || u.b === person.id);
   const children = graph.children.get(person.id) ?? [];
-  const viewerIsParent = person.id === data.meId;
-  const viewerIsChild = (graph.parents.get(data.meId) ?? []).includes(person.id);
+  const viewerIsParent = person.id === viewerId;
+  const viewerIsChild = (graph.parents.get(viewerId) ?? []).includes(person.id);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -70,7 +73,8 @@ export function FamilyShapes({ data, graph, person, editable, nameOf, store, onC
 
   const endUnion = (unionId: string, how: 'divorce' | 'separation') =>
     run(async () => {
-      const args = { target_union: unionId, new_kind: 'married', new_ended_by: how, new_ended_on: null };
+      const marriedOn = data.unions.find((u) => u.id === unionId)?.marriedOn ?? null;
+      const args = { target_union: unionId, new_kind: 'married', new_married_on: marriedOn, new_ended_by: how, new_ended_on: null };
       try {
         await store.call('set_union', args);
         setNote('Saved.');
@@ -204,6 +208,7 @@ export function FamilyShapes({ data, graph, person, editable, nameOf, store, onC
               <option value="">Choose</option>
               {data.people
                 .filter((p) => p.id !== person.id && p.id !== childId && !(graph.parents.get(childId) ?? []).includes(p.id))
+                .filter((p) => canSee(data, graph, viewerId, p, 'identity'))
                 .map((p) => (
                   <option key={p.id} value={p.id}>
                     {fullName(p)}

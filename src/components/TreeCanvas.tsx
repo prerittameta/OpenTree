@@ -256,6 +256,11 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
         if (ca && cb) out.push(`M${ca.x},${ca.y}L${cb.x},${cb.y}`);
         return;
       }
+      if (edge === 'step') {
+        const link = layout.stepLinks.find((l) => (l.parentId === a && l.childId === b) || (l.parentId === b && l.childId === a));
+        if (link) out.push(link.d);
+        return;
+      }
       const child = edge === 'up' ? a : b;
       const parent = edge === 'up' ? b : a;
       const link = layout.childLinks.get(child);
@@ -289,12 +294,13 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
               )}
               {c.kind === 'parted' && <circle className="knot-open" cx={c.knot.x} cy={c.knot.y} r="5.5" />}
               {c.kind === 'parted' && (
-                <text className="link-note" x={(c.from.x + c.to.x) / 2} y={c.from.y + 18} textAnchor="middle">
-                  अब साथ नहीं / No longer together
+                <text className="link-note" x={(c.from.x + c.to.x) / 2} y={c.from.y - 24} textAnchor="middle">
+                  <tspan x={(c.from.x + c.to.x) / 2}>अब साथ नहीं /</tspan>
+                  <tspan x={(c.from.x + c.to.x) / 2} dy="13">No longer together</tspan>
                 </text>
               )}
               {c.kind === 'partner' && (
-                <text className="link-note" x={(c.from.x + c.to.x) / 2} y={c.from.y + 18} textAnchor="middle">
+                <text className="link-note" x={(c.from.x + c.to.x) / 2} y={c.from.y - 10} textAnchor="middle">
                   साथी / Partner
                 </text>
               )}
@@ -358,8 +364,12 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
               <Avatar person={p} size={AVATAR} hidden={!visible} colors={ringColors(p, data.families)} />
               <span className="card-name">{visible ? p.given || 'Unnamed' : 'Private'}</span>
               <span className="card-sub">{visible ? (years ?? p.surname) : 'Family only'}</span>
-              {relation && <span className="card-rel">{relation}</span>}
-              {waiting?.get(p.id) && <span className="card-rel">Waiting for {waiting.get(p.id)} to agree</span>}
+              {relation && (
+                <span className="card-rel" title={relation}>
+                  {relation}
+                </span>
+              )}
+              {waiting?.get(p.id) && <span className="card-rel card-wait">Waiting for {waiting.get(p.id)} to agree</span>}
             </button>
           );
         })}

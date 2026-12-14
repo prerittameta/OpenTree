@@ -110,8 +110,65 @@ button {
   stroke-width: 2.2;
 }
 
+.link-open {
+  stroke: var(--link-far);
+  stroke-dasharray: 5 4;
+  stroke-width: 2;
+}
+
 .knot {
   fill: var(--knot);
+}
+
+.knot-open {
+  fill: var(--canvas);
+  stroke: var(--knot);
+  stroke-width: 2;
+}
+
+.hold-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--kumkum);
+  color: var(--text);
+}
+
+.hold-note strong {
+  display: block;
+  font-family: var(--serif);
+  font-weight: 400;
+  color: var(--kumkum);
+}
+
+.sibling-order {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+
+.sibling-order li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border-top: 1px solid var(--rule);
+  cursor: grab;
+}
+
+.sibling-order small {
+  display: block;
+  color: var(--ink-soft, var(--text-soft));
+}
+
+.shape-row {
+  margin: 0 0 14px;
+}
+
+.link-note {
+  fill: var(--relation);
+  font-family: var(--serif);
+  font-size: 11px;
 }
 
 .fades {

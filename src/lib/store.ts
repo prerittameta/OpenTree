@@ -85,6 +85,8 @@ export interface NewRelative {
   /** YYYY, YYYY-MM or YYYY-MM-DD. */
   birthDate?: string;
   deceased?: boolean;
+  /** For a partner: false when the two are together and not married. */
+  married?: boolean;
 }
 
 /** Adds a relative of `baseId`. Returns the new data and the new person's id, or null when it cannot be done. */

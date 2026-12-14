@@ -101,6 +101,16 @@ export const TERMS: Record<string, Term> = {
   'S.W.M': ['समधन', 'Samdhan', 'child’s mother-in-law'],
   'D.H.M': ['समधन', 'Samdhan', 'child’s mother-in-law'],
 
+  // A brother or sister who shares one parent, when the other parent of each is in the tree.
+  HB: ['सौतेला भाई', 'Sautela Bhai', 'half-brother'],
+  HZ: ['सौतेली बहन', 'Sauteli Behen', 'half-sister'],
+  // A brother or sister only through a step-parent, not through a shared parent.
+  SB: ['स्टेप भाई', 'Step Bhai', 'step-brother'],
+  SZ: ['स्टेप बहन', 'Step Behen', 'step-sister'],
+  // A step-parent who is not married to a parent.
+  SF: ['सौतेले पिता', 'Sautele Pita', 'step-father'],
+  SM: ['सौतेली माँ', 'Sauteli Maa', 'step-mother'],
+
   'F.W': ['सौतेली माँ', 'Sauteli Maa', 'stepmother'],
   'M.H': ['सौतेले पिता', 'Sautele Pita', 'stepfather'],
   'H.S': ['सौतेला बेटा', 'Sautela Beta', 'stepson'],
@@ -157,6 +167,12 @@ export const WORDS: Record<string, Word> = {
   D: { en: 'daughter', hi: 'बेटी', oblique: 'बेटी', feminine: true, honorific: false },
   C: { en: 'child', hi: 'संतान', oblique: 'संतान', feminine: true, honorific: false },
   H: { en: 'husband', hi: 'पति', oblique: 'पति', feminine: false, honorific: true },
+  HB: { en: 'half-brother', hi: 'सौतेला भाई', oblique: 'सौतेले भाई', feminine: false, honorific: true },
+  HZ: { en: 'half-sister', hi: 'सौतेली बहन', oblique: 'सौतेली बहन', feminine: true, honorific: false },
+  SB: { en: 'step-brother', hi: 'स्टेप भाई', oblique: 'स्टेप भाई', feminine: false, honorific: true },
+  SZ: { en: 'step-sister', hi: 'स्टेप बहन', oblique: 'स्टेप बहन', feminine: true, honorific: false },
+  SF: { en: 'step-father', hi: 'सौतेले पिता', oblique: 'सौतेले पिता', feminine: false, honorific: true },
+  SM: { en: 'step-mother', hi: 'सौतेली माँ', oblique: 'सौतेली माँ', feminine: true, honorific: false },
   W: { en: 'wife', hi: 'पत्नी', oblique: 'पत्नी', feminine: true, honorific: false },
   E: { en: 'spouse', hi: 'जीवनसाथी', oblique: 'जीवनसाथी', feminine: false, honorific: true },
 };

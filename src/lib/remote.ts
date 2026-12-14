@@ -174,10 +174,12 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
   }
   for (const p of byId.values()) p.families.sort();
 
-  // Only parents by birth: the screens do not know step-parents yet.
   for (const row of parentLinks) {
-    if (row.kind !== 'birth' || !person(row.parent_id)) continue;
-    person(row.child_id)?.parents.push(String(row.parent_id));
+    const child = person(row.child_id);
+    const parentId = String(row.parent_id);
+    if (!child || !person(parentId)) continue;
+    if (row.kind === 'step') child.stepParents = [...(child.stepParents ?? []), parentId];
+    else if (row.kind === 'birth') child.parents.push(parentId);
   }
   const fatherFirst = (id: string) => (byId.get(id)!.gender === 'm' ? 0 : 1);
   for (const p of byId.values()) p.parents.sort((a, b) => fatherFirst(a) - fatherFirst(b) || (a < b ? -1 : 1));
@@ -187,13 +189,21 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
     if (p && typeof row.birth_order === 'number') p.places = { ...p.places, [String(row.parent_id)]: row.birth_order };
   }
 
-  const married = new Map(unionDetails.map((row) => [String(row.union_id), text(row.married_on)]));
+  const detail = new Map(unionDetails.map((row) => [String(row.union_id), row]));
   const endings = new Map(ended.map((row) => [String(row.union_id), row.by_death ? ('death' as const) : ('parted' as const)]));
   const unionList: Union[] = unions.map((row) => {
     const id = String(row.id);
+    const known = detail.get(id);
     const union: Union = { id, a: String(row.partner_a), b: String(row.partner_b) };
-    if (married.get(id)) union.marriedOn = married.get(id);
+    const marriedOn = text(known?.married_on);
+    if (marriedOn) union.marriedOn = marriedOn;
+    if (known?.kind === 'partners') union.married = false;
+    if (typeof known?.partner_a_order === 'number') union.orderA = known.partner_a_order;
+    if (typeof known?.partner_b_order === 'number') union.orderB = known.partner_b_order;
+    if (known?.ended_by === 'divorce' || known?.ended_by === 'separation' || known?.ended_by === 'death') union.endedHow = known.ended_by;
     if (endings.has(id)) union.ended = endings.get(id);
+    else if (union.endedHow === 'death') union.ended = 'death';
+    else if (union.endedHow === 'divorce' || union.endedHow === 'separation') union.ended = 'parted';
     return union;
   });
 
@@ -334,6 +344,7 @@ export async function addRelative(store: Store, kind: RelativeKind, baseId: stri
   const born = dateParts(draft.birthDate);
   const args: Row = { base_id: baseId, kind, given: draft.given.trim(), surname: draft.surname.trim(), gender: draft.gender };
   if (kind === 'child' && draft.otherParentId) args.other_parent_id = draft.otherParentId;
+  if (kind === 'partner') args.married = draft.married !== false;
   if (draft.deceased) args.deceased = true;
   if (born) {
     args.birth_year = born.year;
@@ -341,6 +352,21 @@ export async function addRelative(store: Store, kind: RelativeKind, baseId: stri
     if (born.month && born.day) args.birth_day = born.day;
   }
   return String(await store.call('add_relative', args));
+}
+
+/** The same arguments as add_relative, when someone with an account has to agree first. */
+export async function askToAddRelative(store: Store, kind: RelativeKind, baseId: string, draft: NewRelative): Promise<string> {
+  const born = dateParts(draft.birthDate);
+  const args: Row = { base_id: baseId, kind, given: draft.given.trim(), surname: draft.surname.trim(), gender: draft.gender };
+  if (kind === 'child' && draft.otherParentId) args.other_parent_id = draft.otherParentId;
+  if (kind === 'partner') args.married = draft.married !== false;
+  if (draft.deceased) args.deceased = true;
+  if (born) {
+    args.birth_year = born.year;
+    if (born.month) args.birth_month = born.month;
+    if (born.month && born.day) args.birth_day = born.day;
+  }
+  return String(await store.call('ask_to_add_relative', args));
 }
 
 /** What to say when the server will not add a relative. It gives the same "no" for every reason, on purpose. */

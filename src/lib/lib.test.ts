@@ -76,7 +76,7 @@ describe('kinship names', () => {
     ['rohit', 'rashmi', 'Sauteli Maa'],
     ['rashmi', 'rohit', 'Sautela Beta'],
     ['rohit', 'anita', 'Maa'],
-    ['priya', 'rohit', 'Bade Bhaiya'],
+    ['priya', 'rohit', 'Sautela Bhai'],
     ['mahesh', 'arjun', 'Bhatija'],
     ['prakash', 'aditi', 'Bhanji'],
     ['aarav', 'arjun', 'Tau / Chacha'],

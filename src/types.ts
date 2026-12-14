@@ -59,6 +59,8 @@ export interface Person {
    * by parent id, 1 for the eldest. The server sends the order because the dates may be hidden.
    */
   places?: Record<string, number>;
+  /** Step-parents the server showed. They are not parents by birth and are not a marriage. */
+  stepParents?: string[];
 }
 
 export interface Union {
@@ -66,8 +68,24 @@ export interface Union {
   a: string;
   b: string;
   marriedOn?: string;
+  /**
+   * False when the server says the two are partners and did not marry.
+   * Left out on a saved copy from before this, which only knew marriages.
+   */
+  married?: boolean;
+  /**
+   * Where this couple comes among each partner's couples, 1 for the first.
+   * Only when the server shared the couple's details.
+   */
+  orderA?: number;
+  orderB?: number;
   /** How the couple came to an end, when the server says it has: one of them died, or they parted. */
   ended?: 'death' | 'parted';
+  /**
+   * Divorce, separation or death. Only present when the server shared the couple's
+   * details. The tree never draws this; a profile may.
+   */
+  endedHow?: 'divorce' | 'separation' | 'death';
 }
 
 export interface Family {

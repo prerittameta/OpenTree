@@ -8,6 +8,7 @@ import { GROUP_LABEL, LEVEL_LABEL, LEVELS, canEdit, canSee, levelFor } from '../
 import { dateParts } from '../lib/remote';
 import type { NewRelative, RelativeKind } from '../lib/store';
 import { ringColors } from '../lib/theme';
+import { FamilyShapes, HoldNote } from './FamilyShapes';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
 import { useAction } from './useAction';
@@ -33,6 +34,10 @@ interface Props {
   store: Store;
   /** The person was removed; the tree needs reading again. */
   onRemoved(name: string): void;
+  /** People the database says were asked to agree to this profile. */
+  waitingNames?: string[];
+  /** Read the tree again after a marriage, a step-parent or an order was saved. */
+  onChanged(): Promise<void>;
 }
 
 type TextField = keyof Pick<
@@ -177,6 +182,7 @@ export function ProfilePanel(props: Props) {
       <div className="panel-title">
         <h2>{named ? fullName(person) : 'Private profile'}</h2>
         {named && person.nativeName && <p className="panel-native">{person.nativeName}</p>}
+        {!!props.waitingNames?.length && <HoldNote names={props.waitingNames} />}
         {isSelf ? (
           <p className="panel-kin">{viewerId === data.meId ? 'This is you' : `You are viewing as ${person.given}`}</p>
         ) : kin ? (
@@ -472,6 +478,16 @@ export function ProfilePanel(props: Props) {
 
         {mayInvite(data, graph, viewerId, person) && <InviteSection person={person} store={props.store} />}
 
+        <FamilyShapes
+          data={data}
+          graph={graph}
+          person={person}
+          editable={editable}
+          nameOf={nameOf}
+          store={props.store}
+          onChanged={props.onChanged}
+        />
+
         {editable ? (
           <section className="section">
             <h3>Add a relative of {person.given || 'this person'}</h3>
@@ -626,6 +642,7 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
   const [other, setOther] = useState(partners[partners.length - 1] ?? '');
   const [birthDate, setBirthDate] = useState('');
   const [deceased, setDeceased] = useState(false);
+  const [married, setMarried] = useState(true);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
 
@@ -641,7 +658,15 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
         setAdding(true);
         setError('');
         // When it works, the panel moves on to the new relative and this form goes away.
-        const refused = await onAdd({ given, surname, gender, otherParentId: kind === 'child' && other ? other : undefined, birthDate: birthDate.trim() || undefined, deceased });
+        const refused = await onAdd({
+          given,
+          surname,
+          gender,
+          otherParentId: kind === 'child' && other ? other : undefined,
+          birthDate: birthDate.trim() || undefined,
+          deceased,
+          married: kind === 'partner' ? married : undefined,
+        });
         if (refused) {
           setError(refused);
           setAdding(false);
@@ -691,6 +716,12 @@ function AddRelative({ kind, person, graph, nameOf, onCancel, onAdd }: AddProps)
           <span>Date of birth, if you know it</span>
           <input type="text" value={birthDate} placeholder="1962 or 1962-08-15" onChange={(e) => setBirthDate(e.target.value)} />
         </label>
+        {kind === 'partner' && (
+          <label className="check">
+            <input type="checkbox" checked={married} onChange={(e) => setMarried(e.target.checked)} />
+            <span>Married</span>
+          </label>
+        )}
         <label className="check">
           <input type="checkbox" checked={deceased} onChange={(e) => setDeceased(e.target.checked)} />
           <span>Has passed away</span>

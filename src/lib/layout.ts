@@ -29,6 +29,8 @@ export interface CoupleLink {
   to: Pt;
   /** Where the children's lines start. */
   knot: Pt;
+  /** Married draws a knot. Partners and a parted couple draw a dashed line. */
+  kind: 'married' | 'partner' | 'parted';
 }
 
 export interface ChildLink {
@@ -47,10 +49,18 @@ export interface TreeLabel {
   y: number;
 }
 
+export interface StepLink {
+  childId: string;
+  parentId: string;
+  d: string;
+}
+
 export interface Layout {
   cards: Map<string, CardPos>;
   couples: CoupleLink[];
   childLinks: Map<string, ChildLink>;
+  /** A step-parent who is not married to the parent. No line is drawn between the adults. */
+  stepLinks: StepLink[];
   rows: { gen: number; y: number }[];
   labels: TreeLabel[];
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
@@ -60,6 +70,8 @@ export interface Layout {
 interface Block {
   id: number;
   members: string[];
+  /** One row, or two when someone has three or more marriages. */
+  lines: string[][];
   order: string[];
   /** The member whose parents this block hangs under. */
   anchor?: string;
@@ -69,8 +81,17 @@ interface Block {
   kidsWidth: number;
 }
 
+function lineWidth(line: string[]) {
+  return line.length * CARD_W + Math.max(0, line.length - 1) * PARTNER_GAP;
+}
+
 function blockWidth(b: Block) {
-  return b.order.length * CARD_W + (b.order.length - 1) * PARTNER_GAP;
+  return Math.max(...b.lines.map(lineWidth));
+}
+
+/** Everyone recorded as a couple with this person, including a marriage that ended. */
+function beside(g: Graph, id: string): string[] {
+  return g.unions.filter((u) => u.a === id || u.b === id).map((u) => (u.a === id ? u.b : u.a));
 }
 
 export function computeLayout(data: TreeData, g: Graph): Layout {
@@ -84,17 +105,33 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
   const blocks: Block[] = [];
   for (const id of ids) {
     if (blockOf.has(id)) continue;
-    const block: Block = { id: blocks.length, members: [], order: [], kids: [], width: 0, kidsWidth: 0 };
+    const block: Block = { id: blocks.length, members: [], lines: [], order: [], kids: [], width: 0, kidsWidth: 0 };
     const stack = [id];
     while (stack.length) {
       const cur = stack.pop()!;
       if (blockOf.has(cur)) continue;
       blockOf.set(cur, block);
       block.members.push(cur);
-      stack.push(...(g.partners.get(cur) ?? []));
+      stack.push(...beside(g, cur));
     }
     blocks.push(block);
   }
+
+  // A step-parent with no family of their own sits beside the parent, with no marriage between them.
+  for (const [child, steps] of g.stepParents) {
+    const birth = g.parents.get(child)?.[0];
+    const host = birth ? blockOf.get(birth) : undefined;
+    if (!host) continue;
+    for (const step of steps) {
+      const own = blockOf.get(step);
+      if (!own || own === host || own.members.length !== 1) continue;
+      if ((g.parents.get(step)?.length ?? 0) > 0 || (g.children.get(step)?.length ?? 0) > 0) continue;
+      own.members = [];
+      host.members.push(step);
+      blockOf.set(step, host);
+    }
+  }
+  for (let i = blocks.length - 1; i >= 0; i--) if (!blocks[i].members.length) blocks.splice(i, 1);
 
   // 2. Generations: a child sits one row below its parents, partners share a row.
   const gen = new Map(ids.map((id) => [id, 0]));
@@ -205,13 +242,23 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
       else if (g.byId.get(p)!.gender === 'f' && g.byId.get(q)!.gender !== 'f') b.order = [q, p];
       else b.order = [p, q];
     } else {
-      const inBlock = (id: string) => g.partners.get(id)!.filter((x) => m.includes(x));
+      const inBlock = (id: string) => beside(g, id).filter((x) => m.includes(x));
       const hub = [...m].sort((x, y) => inBlock(y).length - inBlock(x).length || (x === b.anchor ? -1 : y === b.anchor ? 1 : 0))[0];
-      const spouses = inBlock(hub).sort((x, y) => unionOrder.get(pairKey(hub, x))! - unionOrder.get(pairKey(hub, y))!);
+      const side = (spouse: string) => {
+        const u = g.unions.find((item) => item.key === pairKey(hub, spouse));
+        const place = u ? (u.a === hub ? u.orderA : u.orderB) : undefined;
+        return (place ?? 0) * 1e9 + (unionOrder.get(pairKey(hub, spouse)) ?? 0);
+      };
+      const spouses = inBlock(hub).sort((x, y) => side(x) - side(y));
       const rest = m.filter((x) => x !== hub && !spouses.includes(x));
-      b.order = [spouses[0], hub, ...spouses.slice(1), ...rest];
+      // First marriage on the left of the person, the next on the right. A third marriage takes a second row.
+      const first = [spouses[0], hub, spouses[1], ...rest].filter((id): id is string => !!id);
+      const more = spouses.slice(2);
+      b.lines = more.length ? [first, more] : [first];
+      b.order = b.lines.flat();
     }
   }
+  for (const b of blocks) if (!b.lines.length) b.lines = [b.order];
 
   const pull = (b: Block) => (pullLeft.has(b) ? -1 : 0) + (pullRight.has(b) ? 1 : 0);
   for (const b of blocks) {
@@ -232,11 +279,23 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
     return b.width;
   };
 
+  const lineDepth = Math.max(1, ...blocks.map((b) => b.lines.length));
+  const linePitch = CARD_H + 28;
+  const genPitch = ROW_H + (lineDepth - 1) * linePitch;
+
   const cards = new Map<string, CardPos>();
   const place = (b: Block, left: number) => {
-    const start = left + (b.width - blockWidth(b)) / 2;
-    b.order.forEach((id, i) => {
-      cards.set(id, { id, x: start + i * (CARD_W + PARTNER_GAP), y: gen.get(id)! * ROW_H, gen: gen.get(id)! });
+    b.lines.forEach((line, row) => {
+      const start = left + (b.width - lineWidth(line)) / 2;
+      line.forEach((id, i) => {
+        const generation = gen.get(id)!;
+        cards.set(id, {
+          id,
+          x: start + i * (CARD_W + PARTNER_GAP),
+          y: generation * genPitch + row * linePitch,
+          gen: generation,
+        });
+      });
     });
     let x = left + (b.width - b.kidsWidth) / 2;
     for (const kid of b.kids) {
@@ -272,6 +331,7 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
     const [l, r] = centre(u.a).x <= centre(u.b).x ? [centre(u.a), centre(u.b)] : [centre(u.b), centre(u.a)];
     const knot = { x: (l.x + r.x) / 2, y: Math.max(l.y, r.y) };
     knots.set(u.key, knot);
+    const kind = u.ended === 'parted' ? 'parted' : u.married || u.implied ? 'married' : 'partner';
     couples.push({
       key: u.key,
       a: u.a,
@@ -279,6 +339,7 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
       from: { x: l.x + AVATAR / 2 + 5, y: l.y },
       to: { x: r.x - AVATAR / 2 - 5, y: r.y },
       knot,
+      kind,
     });
   }
 
@@ -300,6 +361,24 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
     childLinks.set(id, { childId: id, parents, from, to, d, far: blockOf.get(id)!.anchor !== id });
   }
 
+  const stepLinks: StepLink[] = [];
+  for (const id of ids) {
+    const card = cards.get(id);
+    if (!card) continue;
+    for (const parentId of g.stepParents.get(id) ?? []) {
+      const parent = cards.get(parentId);
+      if (!parent) continue;
+      const from = { x: parent.x + CARD_W / 2, y: parent.y + CARD_H - 4 };
+      const to = { x: card.x + CARD_W / 2, y: card.y - 2 };
+      const midY = (from.y + to.y) / 2;
+      stepLinks.push({
+        childId: id,
+        parentId,
+        d: `M${from.x},${from.y}L${from.x},${midY}L${to.x},${midY}L${to.x},${to.y}`,
+      });
+    }
+  }
+
   const all = [...cards.values()];
   const bounds = all.length
     ? {
@@ -310,7 +389,7 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
       }
     : { minX: 0, minY: 0, maxX: CARD_W, maxY: CARD_H };
 
-  const rows = [...new Set(all.map((c) => c.gen))].sort((a, b) => a - b).map((n) => ({ gen: n, y: n * ROW_H }));
+  const rows = [...new Set(all.map((c) => c.gen))].sort((a, b) => a - b).map((n) => ({ gen: n, y: Math.min(...all.filter((c) => c.gen === n).map((c) => c.y)) }));
 
-  return { cards, couples, childLinks, rows, labels, bounds };
+  return { cards, couples, childLinks, stepLinks, rows, labels, bounds };
 }

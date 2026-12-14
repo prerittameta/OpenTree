@@ -39,6 +39,8 @@ interface Props {
   insets: Insets;
   onPick(id: string): void;
   onBackground(): void;
+  /** Profile id to the names of people who still have to agree, as the database returned them. */
+  waiting?: Map<string, string>;
 }
 
 const MIN_ZOOM = 0.12;
@@ -55,7 +57,7 @@ const GENERATIONS: Record<number, string> = {
 };
 
 export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(props, ref) {
-  const { data, graph, layout, viewerId, kin, lang, selectedId, path, pickedId, onPick, onBackground } = props;
+  const { data, graph, layout, viewerId, kin, lang, selectedId, path, pickedId, onPick, onBackground, waiting } = props;
 
   const wrap = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -281,9 +283,25 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
         <svg className="links" width="1" height="1" aria-hidden="true">
           {layout.couples.map((c) => (
             <g key={c.key} className={path && onPath.has(c.a) && onPath.has(c.b) ? '' : 'fades'}>
-              <path className="link link-couple" d={`M${c.from.x},${c.from.y}L${c.to.x},${c.to.y}`} />
-              <rect className="knot" x={c.knot.x - 4.5} y={c.knot.y - 4.5} width="9" height="9" transform={`rotate(45 ${c.knot.x} ${c.knot.y})`} />
+              <path className={`link ${c.kind === 'married' ? 'link-couple' : 'link-open'}`} d={`M${c.from.x},${c.from.y}L${c.to.x},${c.to.y}`} />
+              {c.kind === 'married' && (
+                <rect className="knot" x={c.knot.x - 4.5} y={c.knot.y - 4.5} width="9" height="9" transform={`rotate(45 ${c.knot.x} ${c.knot.y})`} />
+              )}
+              {c.kind === 'parted' && <circle className="knot-open" cx={c.knot.x} cy={c.knot.y} r="5.5" />}
+              {c.kind === 'parted' && (
+                <text className="link-note" x={(c.from.x + c.to.x) / 2} y={c.from.y + 18} textAnchor="middle">
+                  अब साथ नहीं / No longer together
+                </text>
+              )}
+              {c.kind === 'partner' && (
+                <text className="link-note" x={(c.from.x + c.to.x) / 2} y={c.from.y + 18} textAnchor="middle">
+                  साथी / Partner
+                </text>
+              )}
             </g>
+          ))}
+          {layout.stepLinks.map((l) => (
+            <path key={`${l.parentId}-${l.childId}`} className="link link-open fades" d={l.d} />
           ))}
           {[...layout.childLinks.values()].map((l) => (
             <path key={l.childId} className={`link fades${l.far ? ' link-far' : ''}`} d={l.d} />
@@ -341,6 +359,7 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
               <span className="card-name">{visible ? p.given || 'Unnamed' : 'Private'}</span>
               <span className="card-sub">{visible ? (years ?? p.surname) : 'Family only'}</span>
               {relation && <span className="card-rel">{relation}</span>}
+              {waiting?.get(p.id) && <span className="card-rel">Waiting for {waiting.get(p.id)} to agree</span>}
             </button>
           );
         })}

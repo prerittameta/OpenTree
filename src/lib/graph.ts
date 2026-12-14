@@ -7,14 +7,23 @@ export interface UnionRec {
   marriedOn?: string;
   /** True when no marriage was recorded and the union is inferred from a shared child. */
   implied: boolean;
+  /** False for partners who did not marry. An implied union is not a recorded marriage. */
+  married: boolean;
+  /** Set when the server says the couple ended. Death still draws as a marriage. */
+  ended?: 'death' | 'parted';
+  orderA?: number;
+  orderB?: number;
 }
 
 export interface Graph {
   byId: Map<string, Person>;
   parents: Map<string, string[]>;
   children: Map<string, string[]>;
+  /** Current couples, eldest marriage first. People who parted are not partners. */
   partners: Map<string, string[]>;
   unions: UnionRec[];
+  stepParents: Map<string, string[]>;
+  stepChildren: Map<string, string[]>;
 }
 
 export const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -111,10 +120,14 @@ export function buildGraph(data: TreeData): Graph {
   const partners = new Map<string, string[]>();
   const unions: UnionRec[] = [];
   const seen = new Set<string>();
+  const stepParents = new Map<string, string[]>();
+  const stepChildren = new Map<string, string[]>();
 
   for (const p of data.people) {
     children.set(p.id, []);
     partners.set(p.id, []);
+    stepParents.set(p.id, []);
+    stepChildren.set(p.id, []);
   }
   for (const p of data.people) {
     const ps = [...new Set(p.parents)].filter((id) => id !== p.id && byId.has(id)).slice(0, 2);
@@ -122,29 +135,61 @@ export function buildGraph(data: TreeData): Graph {
     for (const id of ps) children.get(id)!.push(p.id);
   }
 
-  const addUnion = (a: string, b: string, marriedOn: string | undefined, implied: boolean) => {
-    if (a === b || !byId.has(a) || !byId.has(b)) return;
-    const key = pairKey(a, b);
-    if (seen.has(key)) return;
-    seen.add(key);
-    unions.push({ key, a, b, marriedOn, implied });
+  const addUnion = (u: UnionRec) => {
+    if (u.a === u.b || !byId.has(u.a) || !byId.has(u.b)) return;
+    if (seen.has(u.key)) return;
+    seen.add(u.key);
+    unions.push(u);
   };
-  // Two people who have parted are no longer a couple, even with a child together.
-  for (const u of data.unions) if (u.ended === 'parted') seen.add(pairKey(u.a, u.b));
-  for (const u of data.unions) addUnion(u.a, u.b, u.marriedOn, false);
+  for (const u of data.unions) {
+    const [a, b] = u.a < u.b ? [u.a, u.b] : [u.b, u.a];
+    const orderA = u.a < u.b ? u.orderA : u.orderB;
+    const orderB = u.a < u.b ? u.orderB : u.orderA;
+    addUnion({
+      key: pairKey(u.a, u.b),
+      a,
+      b,
+      marriedOn: u.marriedOn,
+      implied: false,
+      married: u.married !== false,
+      ended: u.ended,
+      orderA,
+      orderB,
+    });
+  }
   for (const p of data.people) {
     const ps = parents.get(p.id)!;
-    if (ps.length === 2) addUnion(ps[0], ps[1], undefined, true);
+    if (ps.length === 2) {
+      const [a, b] = ps[0] < ps[1] ? [ps[0], ps[1]] : [ps[1], ps[0]];
+      addUnion({ key: pairKey(ps[0], ps[1]), a, b, implied: true, married: true });
+    }
+    for (const step of p.stepParents ?? []) {
+      if (step === p.id || !byId.has(step) || parents.get(p.id)!.includes(step)) continue;
+      stepParents.get(p.id)!.push(step);
+      stepChildren.get(step)!.push(p.id);
+    }
   }
 
+  const orderOf = (u: UnionRec, id: string) => (u.a === id ? u.orderA : u.orderB);
   const sorted = [...unions].sort((x, y) => (dateValue(x.marriedOn) ?? Infinity) - (dateValue(y.marriedOn) ?? Infinity));
   for (const u of sorted) {
+    if (u.ended === 'parted') continue;
     partners.get(u.a)!.push(u.b);
     partners.get(u.b)!.push(u.a);
   }
+  for (const [id, list] of partners) {
+    list.sort((x, y) => {
+      const ux = unions.find((u) => u.key === pairKey(id, x));
+      const uy = unions.find((u) => u.key === pairKey(id, y));
+      const ox = ux ? orderOf(ux, id) : undefined;
+      const oy = uy ? orderOf(uy, id) : undefined;
+      if (ox !== undefined && oy !== undefined && ox !== oy) return ox - oy;
+      return (dateValue(ux?.marriedOn) ?? Infinity) - (dateValue(uy?.marriedOn) ?? Infinity);
+    });
+  }
   for (const [parent, list] of children) list.sort(byAge(byId, parent));
 
-  return { byId, parents, children, partners, unions };
+  return { byId, parents, children, partners, unions, stepParents, stepChildren };
 }
 
 /** Everyone who shares at least one parent, eldest first. */

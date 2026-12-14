@@ -9,6 +9,7 @@
  */
 import { openDb, type Db } from '../db/harness';
 import { Refusal, type Account, type Store } from '../lib/backend';
+import { applyPracticeShapes } from './practiceShapes';
 import { asAccount } from './sqlStore';
 
 export interface PracticeRequest {
@@ -32,6 +33,7 @@ async function openPractice(): Promise<Db> {
   for (const name of String(import.meta.env.VITE_PRACTICE_UNCLAIM ?? '').split(',').map((n) => n.trim()).filter(Boolean)) {
     await db.admin('delete from person_claims where person_id = $1', [db.person(name)]);
   }
+  await applyPracticeShapes(db);
   return db;
 }
 

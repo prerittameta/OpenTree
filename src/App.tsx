@@ -5,8 +5,8 @@ import { buildGraph, fullName } from './lib/graph';
 import { kinshipBetween, kinshipFrom } from './lib/kinship';
 import { computeLayout } from './lib/layout';
 import { canEdit, canSee } from './lib/privacy';
-import { loadRequests } from './lib/family';
-import { CANNOT_ADD, addRelative, explain, loadTree, savePerson } from './lib/remote';
+import { loadRequests, loadSentRequests, namesIn, type SentRequest } from './lib/family';
+import { CANNOT_ADD, addRelative, askToAddRelative, explain, loadTree, savePerson } from './lib/remote';
 import { returnAddress } from './lib/redirect';
 import { createSignIn } from './lib/signin';
 import { DEVICE_DARK, loadThemeSetting, resolveTheme, saveThemeSetting, type ThemeSetting } from './lib/theme';
@@ -148,6 +148,7 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   const [hint, setHint] = useState(() => !localStorage.getItem(HINT_KEY));
   const [manage, setManage] = useState<ManageTab | null>(null);
   const [waiting, setWaiting] = useState(0);
+  const [sent, setSent] = useState<SentRequest[]>([]);
   const canvas = useRef<CanvasHandle>(null);
   const narrow = useMedia('(max-width: 760px)');
 
@@ -184,6 +185,10 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   }, [selectedId, narrow]);
 
   useEffect(() => {
+    canvas.current?.focus(viewerId);
+  }, [viewerId]);
+
+  useEffect(() => {
     if (forward) canvas.current?.frame(forward.people);
   }, [forward]);
 
@@ -192,6 +197,9 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
     let current = true;
     loadRequests(backend)
       .then((requests) => current && setWaiting(requests.filter((r) => r.state === 'open').length))
+      .catch(() => undefined);
+    loadSentRequests(backend)
+      .then((rows) => current && setSent(rows))
       .catch(() => undefined);
     return () => {
       current = false;
@@ -223,6 +231,7 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
     setSelectedId(id);
     setEditId(null);
     setCompare({ step: 'off' });
+    canvas.current?.focus(id);
   };
 
   const pick = (id: string) => {
@@ -255,7 +264,13 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
     try {
       id = await addRelative(backend, kind, selectedId, draft);
     } catch (error) {
-      return explain(error, CANNOT_ADD);
+      if (!(error instanceof Refusal) || error.code !== '42501') return explain(error, CANNOT_ADD);
+      try {
+        id = await askToAddRelative(backend, kind, selectedId, draft);
+        setNotice('A request was sent. Nothing changes for them until they agree.');
+      } catch (again) {
+        return explain(again, CANNOT_ADD);
+      }
     }
     try {
       const next = await onReload();
@@ -281,6 +296,16 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
     return refused;
   };
 
+  const who = namesIn(data, graph);
+  const waitingNames = new Map<string, string>();
+  for (const request of sent) {
+    if (request.state !== 'open' || !request.profileId || !request.askedPerson) continue;
+    const name = who.name(request.askedPerson);
+    if (!name) continue;
+    const prev = waitingNames.get(request.profileId);
+    waitingNames.set(request.profileId, prev ? `${prev} and ${name}` : name);
+  }
+
   const insets = {
     top: narrow ? 118 : 76,
     left: narrow ? 0 : 70,
@@ -302,6 +327,7 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
         path={forward}
         pickedId={compare.step === 'second' ? compare.a : null}
         insets={insets}
+        waiting={waitingNames}
         onPick={pick}
         onBackground={() => setSelectedId(null)}
       />
@@ -350,6 +376,9 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
           <span>
             Seeing the tree as {fullName(viewer)}. A lock marks what others have not shared with {viewer.given}.
           </span>
+          <button type="button" className="bar-button is-small" onClick={() => canvas.current?.focus(viewerId)}>
+            Show {viewer.given}
+          </button>
           <button type="button" className="bar-button is-small" onClick={() => setViewerChoice(data.meId)}>
             Back to me
           </button>
@@ -419,6 +448,11 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
           }}
           store={backend}
           onRemoved={(name) => void removed(name)}
+          waitingNames={sent
+            .filter((r) => r.state === 'open' && r.profileId === selected.id && r.askedPerson)
+            .map((r) => namesIn(data, graph).name(r.askedPerson))
+            .filter((name): name is string => !!name)}
+          onChanged={refresh}
         />
       )}
 

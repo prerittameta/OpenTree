@@ -1,8 +1,8 @@
 import { TERMS, WORDS } from '../data/kinshipTerms';
 import type { Lang } from '../types';
-import { elderOf, type Graph } from './graph';
+import { elderOf, pairKey, type Graph } from './graph';
 
-export type Edge = 'up' | 'down' | 'spouse';
+export type Edge = 'up' | 'down' | 'spouse' | 'step';
 
 export interface KinStep {
   /** F M P / B Z G / S D C / H W E, see kinshipTerms.ts. */
@@ -49,6 +49,8 @@ function search(g: Graph, from: string): Map<string, Hop | null> {
     };
     visit(g.parents.get(cur), 'up');
     visit(g.partners.get(cur), 'spouse');
+    visit(g.stepParents.get(cur), 'step');
+    visit(g.stepChildren.get(cur), 'step');
     visit(g.children.get(cur), 'down');
   }
   return seen;
@@ -64,6 +66,26 @@ function codeFor(g: Graph, id: string, kind: 'parent' | 'sibling' | 'child' | 's
   } as const;
   return table[kind][gender];
 }
+
+/** Half-brother or half-sister only when each has a different other parent in this tree. */
+function halfSibling(g: Graph, a: string, b: string): 'HB' | 'HZ' | null {
+  const pa = g.parents.get(a) ?? [];
+  const pb = g.parents.get(b) ?? [];
+  const shared = pa.filter((id) => pb.includes(id));
+  const otherA = pa.filter((id) => !pb.includes(id));
+  const otherB = pb.filter((id) => !pa.includes(id));
+  if (shared.length !== 1 || !otherA.length || !otherB.length) return null;
+  const gender = g.byId.get(b)?.gender;
+  return gender === 'f' ? 'HZ' : gender === 'm' ? 'HB' : null;
+}
+
+const ORDINALS: [string, string, string][] = [
+  ['पहली', 'Pehli', 'First'],
+  ['दूसरी', 'Doosri', 'Second'],
+  ['तीसरी', 'Teesri', 'Third'],
+  ['चौथी', 'Chauthi', 'Fourth'],
+  ['पाँचवीं', 'Paanchvin', 'Fifth'],
+];
 
 function describe(steps: KinStep[]): { descEn: string; descHi: string } {
   const en = steps.map((s) => {
@@ -110,15 +132,29 @@ function build(g: Graph, seen: Map<string, Hop | null>, from: string, to: string
       steps.push({ code: codeFor(g, next, 'parent'), age: '', to: next });
     } else if (edges[i] === 'down') {
       steps.push({ code: codeFor(g, next, 'child'), age: '', to: next });
+    } else if (edges[i] === 'step' && edges[i + 1] === 'down') {
+      const sibling = people[i + 2];
+      steps.push({ code: codeFor(g, sibling, 'sibling') === 'Z' ? 'SZ' : 'SB', age: '', to: sibling });
+      i++;
+    } else if (edges[i] === 'step') {
+      const up = g.stepParents.get(here)?.includes(next);
+      const gender = g.byId.get(next)?.gender;
+      steps.push({ code: up ? (gender === 'f' ? 'SM' : 'SF') : codeFor(g, next, 'child'), age: '', to: next });
     } else {
       steps.push({ code: codeFor(g, next, 'spouse'), age: '', to: next });
     }
+  }
+
+  if (steps.length === 1 && (steps[0].code === 'B' || steps[0].code === 'Z' || steps[0].code === 'G')) {
+    const half = halfSibling(g, from, to);
+    if (half) steps[0] = { ...steps[0], code: half, age: '' };
   }
 
   const { descEn, descHi } = describe(steps);
   const exact = steps.map((s) => s.code + s.age).join('.');
   const plain = steps.map((s) => s.code).join('.');
   const term = TERMS[exact] ?? TERMS[plain];
+  const ordered = spouseWords(g, from, to);
 
   return {
     from,
@@ -126,13 +162,42 @@ function build(g: Graph, seen: Map<string, Hop | null>, from: string, to: string
     people,
     edges,
     steps,
-    named: !!term,
-    hi: term ? term[0] : descHi,
-    roman: term ? term[1] : '',
-    en: term ? term[2] : descEn,
+    named: !!term || !!ordered,
+    hi: ordered ? ordered[0] : term ? term[0] : descHi,
+    roman: ordered ? ordered[1] : term ? term[1] : '',
+    en: ordered ? ordered[2] : term ? term[2] : descEn,
     descEn,
     descHi,
   };
+}
+
+/** "First wife", "Partner" or "Former wife" when the couple's record says so. */
+function spouseWords(g: Graph, from: string, to: string): [string, string, string] | null {
+  const u = g.unions.find((item) => item.key === pairKey(from, to));
+  if (!u || u.ended === 'death') return null;
+  const gender = g.byId.get(to)?.gender;
+  if (u.ended === 'parted') {
+    if (gender === 'm') return ['पूर्व पति', 'Poorv Pati', 'Former husband'];
+    if (gender === 'f') return ['पूर्व पत्नी', 'Poorv Patni', 'Former wife'];
+    return ['पूर्व साथी', 'Poorv Saathi', 'Former partner'];
+  }
+  if (!u.married && !u.implied) return ['साथी', 'Saathi', 'Partner'];
+  const mine = g.unions
+    .filter((item) => item.a === from || item.b === from)
+    .filter((item) => item.ended !== 'death');
+  if (mine.length < 2) return null;
+  const place = (item: (typeof mine)[number]) => (item.a === from ? item.orderA : item.orderB);
+  const ranked = [...mine].sort((x, y) => {
+    const px = place(x);
+    const py = place(y);
+    if (px !== undefined && py !== undefined && px !== py) return px - py;
+    return (x.marriedOn ?? '').localeCompare(y.marriedOn ?? '');
+  });
+  const index = ranked.findIndex((item) => item.key === u.key);
+  const ord = ORDINALS[index] ?? ORDINALS[ORDINALS.length - 1];
+  if (gender === 'm') return [`${ord[0]} पति`, `${ord[1]} Pati`, `${ord[2]} husband`];
+  if (gender === 'f') return [`${ord[0]} पत्नी`, `${ord[1]} Patni`, `${ord[2]} wife`];
+  return [`${ord[0]} साथी`, `${ord[1]} Saathi`, `${ord[2]} partner`];
 }
 
 /** How `to` is related to `from`: "to is from's …". Null when they are not connected. */

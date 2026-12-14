@@ -20,7 +20,7 @@ Open the address it prints. It shows the sign-in screen of the hosted project. T
 To try the app without a hosted project or an email, add `?practice` to the address, as in `http://localhost:5173/?practice`. The dev server then keeps a practice tree of its own, with the same access rules, and the "check your email" screen offers to open the link for you. Sign in as `arjun@example.com`, or as anyone else in the practice tree by their first name, such as `rohit@example.com`. Any other address is an account that is nobody in a tree yet.
 
 ```bash
-npm test         # kinship, layout, privacy and theme rules, the database's access rules, signing in, and loading and saving through the database
+npm test         # kinship, layout, privacy, theme and reminder rules, the database's access rules, signing in, and loading and saving through the database
 npm run build    # type-check and build into dist/
 ```
 
@@ -55,6 +55,7 @@ React, TypeScript and Vite. The only other things shipped to the browser are the
 | `src/lib/remote.ts` | Reading the tree from the server and saving changes through it |
 | `src/lib/store.ts` | The saved-copy format, and the prototype's own editing, which the app no longer uses |
 | `src/lib/theme.ts` | Which theme is on, and the colour each family gets |
+| `src/lib/reminders.ts` | Birthdays, wedding anniversaries and death anniversaries inside a window of days. [What is reminded](docs/reminders.md) |
 | `src/tokens.css` | Every colour, with its light and its dark value |
 | `src/styles.css` | Layout and type. It names colours from `tokens.css` and holds none of its own |
 | `src/data/sample.ts` | The sample family |
@@ -78,8 +79,8 @@ Relation names live in `src/data/kinshipTerms.ts` as a table keyed by the chain 
 
 ## Where this is going
 
-1. **One family.** Accounts, a server, and profiles that a relative claims by invitation. The database, its access rules, sign-in and the tree on the server are in place; invitations are next.
-2. **Connect.** Linking families with the agreement of both sides, guest lists for invitations, reminders.
+1. **One family.** Accounts, a server, and profiles that a relative claims by invitation. The database, its access rules, sign-in, the tree on the server and invitations are in place.
+2. **Connect.** Linking families with the agreement of both sides, guest lists for invitations, reminders. The dates to remind are worked out in [Reminders](docs/reminders.md); nothing sends them yet.
 3. **Memories.** Stories, voice recordings, GEDCOM import and export.
 4. **Open up.** An encrypted vault for documents, more families, a guide to hosting your own copy.
 

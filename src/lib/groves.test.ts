@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { testTree } from '../db/harness';
 import type { TreeData } from '../types';
 import { buildGraph } from './graph';
-import { groveCards, treesHeading } from './groves';
+import { groveCards, groveShape, treesHeading } from './groves';
 
 function seenBy(viewer: string): TreeData {
   const data = testTree();
@@ -71,6 +71,26 @@ describe('groveCards', () => {
     const gupta = groveCards(data, buildGraph(data)).find((c) => c.familyId === 'gupta')!;
     expect(gupta.place).not.toMatch(/Tina/);
     expect(gupta.place).toContain('name is not shown');
+  });
+
+  it('draws a shape from the people in the payload, not from their names', () => {
+    const data = seenBy('arjun');
+    const named = groveShape(data, 'sharma');
+    expect(named.sapling).toBe(false);
+    expect(named.rows.reduce((sum, n) => sum + n, 0)).toBe(data.people.filter((p) => p.families.includes('sharma')).length);
+    for (const person of data.people) {
+      person.given = '';
+      person.surname = '';
+      person.seen = (person.seen ?? ['identity']).filter((group) => group !== 'identity');
+    }
+    expect(groveShape(data, 'sharma')).toEqual(named);
+    data.people = data.people.filter((p) => p.id !== 'kabir');
+    const after = groveShape(data, 'sharma');
+    expect(after).not.toEqual(named);
+    expect(after.rows.reduce((sum, n) => sum + n, 0)).toBe(named.rows.reduce((sum, n) => sum + n, 0) - 1);
+    const alone = seenBy('arjun');
+    alone.people = alone.people.filter((p) => p.id === 'arjun').map((p) => ({ ...p, families: ['sharma'], parents: [] }));
+    expect(groveShape(alone, 'sharma')).toEqual({ rows: [1], sapling: true });
   });
 
   it('counts only people present for that viewer, so a removed person is absent', () => {

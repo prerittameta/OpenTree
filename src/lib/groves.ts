@@ -29,6 +29,43 @@ export interface GroveCard {
   place: string;
   /** "You belong here", or which of the viewer's own families this one is linked with. */
   joined: string;
+  /** Generations in this family, oldest first, counted only from people in the payload. */
+  shape: GroveShape;
+}
+
+export interface GroveShape {
+  /** How many people sit in each generation. Empty when the family sent nobody. */
+  rows: number[];
+  /** One person, or none: drawn as a sapling rather than a trunk with branches. */
+  sapling: boolean;
+}
+
+/**
+ * The drawing's shape. It uses who is in the family in this payload, and the
+ * parent links among them. Names, locked or not, do not change it. Someone the
+ * server left out is not here, so a removed person changes it only by also
+ * changing Size.
+ */
+export function groveShape(data: TreeData, familyId: string): GroveShape {
+  const members = data.people.filter((p) => p.families.includes(familyId));
+  if (members.length <= 1) return { rows: members.length === 1 ? [1] : [], sapling: true };
+  const ids = new Set(members.map((p) => p.id));
+  const gen = new Map<string, number>();
+  const depth = (id: string, trail: Set<string>): number => {
+    const known = gen.get(id);
+    if (known !== undefined) return known;
+    if (trail.has(id)) return 0;
+    trail.add(id);
+    const parents = (members.find((p) => p.id === id)?.parents ?? []).filter((pid) => ids.has(pid));
+    const row = parents.length ? 1 + Math.max(...parents.map((pid) => depth(pid, trail))) : 0;
+    gen.set(id, row);
+    return row;
+  };
+  for (const person of members) depth(person.id, new Set());
+  const height = Math.max(...gen.values());
+  const rows = Array.from({ length: height + 1 }, () => 0);
+  for (const row of gen.values()) rows[row] += 1;
+  return { rows, sapling: false };
 }
 
 const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
@@ -139,6 +176,7 @@ export function groveCards(data: TreeData, graph: Graph): GroveCard[] {
       adminsLabel: admins.adminsLabel,
       place: placeLine(data, graph, family.id),
       joined: role === 'Linked' ? `Linked with ${via.join(' and ')}` : 'You belong here',
+      shape: groveShape(data, family.id),
     };
   });
 

@@ -20,7 +20,7 @@ import {
   type SentRequest,
 } from '../lib/family';
 import { buildGraph } from '../lib/graph';
-import { groveCards, treesHeading } from '../lib/groves';
+import { groveCards, treesHeading, type GroveShape } from '../lib/groves';
 import { THEME_LABEL, THEME_SETTINGS, type ThemeSetting } from '../lib/theme';
 import { BrandMark } from './Icon';
 import { useAction } from './useAction';
@@ -55,11 +55,45 @@ interface Desk {
   claim: Claim | null;
 }
 
+/** A small tree: one dot per person in a generation, oldest row at the top. One person is a sapling. */
+function GroveMark({ shape, color }: { shape: GroveShape; color: string }) {
+  const tone = color === 'teal' ? 'teal' : 'marigold';
+  if (shape.sapling || shape.rows.length <= 1) {
+    return (
+      <svg className={`grove-tree is-${tone}`} viewBox="0 0 100 88" aria-hidden="true">
+        <path d="M50 82 V56" fill="none" stroke="currentColor" strokeWidth="3" />
+        <circle cx="50" cy="44" r="10" fill="currentColor" />
+      </svg>
+    );
+  }
+  const rows = shape.rows;
+  const yOf = (i: number) => 16 + (i * 58) / Math.max(rows.length - 1, 1);
+  const dots = rows.flatMap((count, i) => {
+    const show = Math.min(count, 6);
+    return Array.from({ length: show }, (_, k) => ({
+      cx: 14 + ((k + 1) * 72) / (show + 1),
+      cy: yOf(i),
+      r: i === 0 ? 7 : 5.5,
+    }));
+  });
+  return (
+    <svg className={`grove-tree is-${tone}`} viewBox="0 0 100 88" aria-hidden="true">
+      <path d={`M50 84 V${yOf(0)}`} fill="none" stroke="currentColor" strokeWidth="3" />
+      {rows.map((_, i) =>
+        i === 0 ? null : <path key={i} d={`M50 ${yOf(i)} H18 M50 ${yOf(i)} H82`} fill="none" stroke="currentColor" strokeWidth="2" />,
+      )}
+      {dots.map((dot, i) => (
+        <circle key={i} cx={dot.cx} cy={dot.cy} r={dot.r} fill="currentColor" />
+      ))}
+    </svg>
+  );
+}
+
 export function GroveHome({ backend: store, account, data, theme, onTheme, onSignOut, onReload, onOpen }: Props) {
   const graph = useMemo(() => buildGraph(data), [data]);
   const cards = useMemo(() => groveCards(data, graph), [data, graph]);
   const who = useMemo(() => namesIn(data, graph), [data, graph]);
-  const narrow = useMedia('(max-width: 699px)');
+  const narrow = useMedia('(max-width: 760px)');
   const [pane, setPane] = useState<'trees' | 'desk'>('trees');
   const [openId, setOpenId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'request'>('all');
@@ -144,7 +178,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
           return (
             <article key={card.familyId} className={`grove-card${open ? ' is-open' : ''}`}>
               <button type="button" className="grove-face" aria-expanded={open} onClick={() => setOpenId(open ? null : card.familyId)}>
-                <span className={`grove-swatch is-${card.color}`} aria-hidden="true" />
+                <GroveMark shape={card.shape} color={card.color} />
                 <span>
                   <h2>
                     {card.name}
@@ -204,7 +238,6 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
 
   const deskPane = (
     <aside className="grove-desk">
-      <p className="grove-eyebrow">Your desk</p>
       <h2>Your desk</h2>
       <p className="grove-lede">Requests wait here until you answer. Invitations you made are listed without their codes.</p>
       {deskError && (

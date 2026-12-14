@@ -1951,9 +1951,32 @@ button {
   min-width: 0;
 }
 
+.grove-tree {
+  width: 92px;
+  height: 84px;
+}
+
+.grove-tree.is-marigold {
+  color: var(--family-marigold);
+}
+
+.grove-tree.is-teal {
+  color: var(--family-teal);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .grove-tree {
+    transition: transform 0.25s ease;
+  }
+
+  .grove-card:hover .grove-tree {
+    transform: scale(1.06);
+  }
+}
+
 .grove-face {
   display: grid;
-  grid-template-columns: 44px 1fr;
+  grid-template-columns: 92px 1fr;
   gap: 10px;
   width: 100%;
   border: 0;
@@ -1961,20 +1984,6 @@ button {
   text-align: left;
   padding: 0;
   color: inherit;
-}
-
-.grove-swatch {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-}
-
-.grove-swatch.is-marigold {
-  background: var(--family-marigold);
-}
-
-.grove-swatch.is-teal {
-  background: var(--family-teal);
 }
 
 .grove-card h2 {
@@ -2099,7 +2108,7 @@ button {
   margin: 0;
 }
 
-@media (max-width: 699px) {
+@media (max-width: 760px) {
   .grove-bar,
   .grove-columns,
   .grove-tabs {

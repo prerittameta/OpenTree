@@ -77,7 +77,7 @@ function contentRules(): Plugin {
         `script-src 'self' ${hashes.join(' ')}`,
         `style-src 'self'`,
         // Google's picture servers: the person's own Google photo, fetched once to be kept in the tree as a small stored picture.
-        `img-src 'self' data: https://*.googleusercontent.com`,
+        `img-src 'self' data: https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com`,
         `font-src 'self'`,
         `connect-src ${project}`,
         `object-src 'none'`,

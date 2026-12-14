@@ -77,6 +77,15 @@ function sendingRefusal(error: ApiError): Refusal {
   return new Refusal(error.code ?? '', message);
 }
 
+/** The browser's local storage, or nothing when the browser refuses it: the session is then kept in memory only. */
+function browserStorage(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The tokens Google hands the project for acting as the person at Google. Open Tree never acts there, so it keeps none. */
 const GOOGLE_TOKENS = ['provider_token', 'provider_refresh_token'];
 
@@ -115,7 +124,7 @@ export function supabaseBackend(arrival: Arrival): Backend {
       // The session is kept in this browser's storage so that closing and reopening the
       // browser stays signed in, until the person signs out. It is renewed in the background.
       persistSession: true,
-      storage: sessionStorageWithoutGoogleTokens(window.localStorage),
+      ...(browserStorage() ? { storage: sessionStorageWithoutGoogleTokens(browserStorage()!) } : {}),
       autoRefreshToken: true,
       detectSessionInUrl: true,
       // The link in the email, and the return from Google, carry a one-time code, not the
@@ -135,9 +144,15 @@ export function supabaseBackend(arrival: Arrival): Backend {
 
     async account() {
       // Finishes a sign-in from a link, if the page was opened from one.
-      const start = await client.auth.initialize();
-      const { data, error } = await client.auth.getSession();
-      clearCode();
+      let start: Awaited<ReturnType<typeof client.auth.initialize>>;
+      let data: Awaited<ReturnType<typeof client.auth.getSession>>['data'];
+      let error: Awaited<ReturnType<typeof client.auth.getSession>>['error'];
+      try {
+        start = await client.auth.initialize();
+        ({ data, error } = await client.auth.getSession());
+      } finally {
+        clearCode();
+      }
       if (data.session) return accountOf(data.session.user);
       // An address that carried a session was cleared unread. Nobody is signed in by one.
       if (arrival.carriedSession) throw new Refusal('unusable', 'The address carried a session, which is not accepted.');
@@ -163,7 +178,7 @@ export function supabaseBackend(arrival: Arrival): Backend {
       // without Google gets a sentence from this app, not a page of the project's own.
       let reply: Response;
       try {
-        reply = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } });
+        reply = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_PUBLISHABLE_KEY }, signal: AbortSignal.timeout(10_000) });
       } catch (error) {
         throw new Refusal('network', String(error));
       }

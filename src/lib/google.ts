@@ -2,21 +2,24 @@
  * What the app takes from a Google sign-in: a name and a picture, to offer when the
  * person starts a tree or joins one. Nothing else of Google's is read or kept.
  *
- * The details are read from the identity the server recorded for the account, not
- * from the account's own editable notes, so they are what Google said.
+ * The details are read from the identities listed on the account, not from the account's
+ * own editable notes. They are only an offer to prefill the person's own form: the server
+ * decides what may be written, and the person can change every value before it is.
  */
 import type { GoogleDetails } from './backend';
 import { isPhoto } from './remote';
 
 const text = (value: unknown, limit = 80): string => (typeof value === 'string' ? value.trim().slice(0, limit) : '');
 
-/** Google's picture servers. A picture from anywhere else is neither offered nor fetched. */
+/** The hosts Google serves profile pictures from. A picture from anywhere else is neither offered nor fetched. */
+const PICTURE_HOSTS = /^lh[3-6]\.googleusercontent\.com$/;
+
 export function photoAddress(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return undefined;
-    if (!url.hostname.endsWith('.googleusercontent.com')) return undefined;
+    if (!PICTURE_HOSTS.test(url.hostname)) return undefined;
     return url.toString();
   } catch {
     return undefined;

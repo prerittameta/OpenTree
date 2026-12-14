@@ -331,7 +331,7 @@ function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; googl
   const join = useAction('redeem');
   const code = normaliseCode(typed);
   const googlePhoto = useGooglePhoto(preview ? google?.photoUrl : undefined);
-  const googleName = google ? `${google.given} ${google.surname}`.trim() : '';
+  const googleName = google?.given ? `${google.given} ${google.surname}`.trim() : '';
   const [takeName, setTakeName] = useState(false);
   const [takePhoto, setTakePhoto] = useState(false);
 
@@ -381,17 +381,19 @@ function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; googl
               void join.run(async () => {
                 const status = await redeemInvitation(store, preview.code);
                 // Only once the profile is theirs. The tree opens either way; what is not saved can be changed from the profile.
-                if (status === 'claimed' && ((takeName && google) || (takePhoto && googlePhoto.step === 'ready'))) {
+                if (status === 'claimed' && ((takeName && googleName) || (takePhoto && googlePhoto.step === 'ready'))) {
                   const me = await myPersonId(store).catch(() => null);
                   if (me) {
                     await applyGoogleDetails(store, me, {
-                      ...(takeName && google ? { given: google.given, surname: google.surname } : {}),
+                      ...(takeName && google && googleName ? { given: google.given, surname: google.surname } : {}),
                       ...(takePhoto && googlePhoto.step === 'ready' ? { photo: googlePhoto.photo } : {}),
                     });
                   }
                 }
                 setPreview(null);
                 setTyped('');
+                setTakeName(false);
+                setTakePhoto(false);
                 if (status === 'claimed') onJoined();
                 else onWaiting();
               })
@@ -399,7 +401,7 @@ function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; googl
           >
             {join.busy ? 'Joining…' : `Yes, I am ${who.profileGiven || 'this person'}`}
           </button>
-          <button type="button" className="text-button" disabled={join.busy} onClick={() => { setPreview(null); join.clear(); }}>
+          <button type="button" className="text-button" disabled={join.busy} onClick={() => { setPreview(null); setTakeName(false); setTakePhoto(false); join.clear(); }}>
             No, enter a different code
           </button>
         </div>

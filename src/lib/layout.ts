@@ -66,6 +66,26 @@ export interface Layout {
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
 
+/** A daughter who married into another surname, and the people who fold with that surname. */
+export interface MarriedOut {
+  /** The daughter's id. One daughter anchors one folded branch. */
+  id: string;
+  anchorId: string;
+  /** Surname as written on the spouse, or on a child when the spouse shares hers. */
+  surname: string;
+  /** Spouse, children and their own families. The daughter is not in this list. */
+  members: string[];
+}
+
+export interface LayoutOptions {
+  /** People left out of this drawing. Kinship still uses the full graph. */
+  omit?: ReadonlySet<string>;
+  /** Daughters of collapsed branches. Room is left beside them for the pill. */
+  pills?: ReadonlySet<string>;
+  /** Open branches. The bounds grow to hold a frame around these people. */
+  frames?: readonly (readonly string[])[];
+}
+
 /** People joined by marriage, laid out side by side as one unit. */
 interface Block {
   id: number;
@@ -96,12 +116,123 @@ function blockWidth(b: Block) {
 }
 
 /** Everyone recorded as a couple with this person, including a marriage that ended. */
-function beside(g: Graph, id: string): string[] {
-  return g.unions.filter((u) => u.a === id || u.b === id).map((u) => (u.a === id ? u.b : u.a));
+function beside(g: Graph, id: string, omit?: ReadonlySet<string>): string[] {
+  return g.unions
+    .filter((u) => u.a === id || u.b === id)
+    .map((u) => (u.a === id ? u.b : u.a))
+    .filter((other) => !omit?.has(other));
 }
 
-export function computeLayout(data: TreeData, g: Graph): Layout {
-  const ids = data.people.map((p) => p.id);
+function normSurname(surname: string): string {
+  return surname.trim().toLocaleLowerCase();
+}
+
+/** Spouse, children, and everyone who hangs from them. The daughter stays out. */
+function branchMembers(g: Graph, anchor: string, partners: string[]): string[] {
+  const members: string[] = [];
+  const seen = new Set<string>([anchor]);
+  const queue = [...partners];
+  for (const id of [anchor, ...partners]) for (const child of g.children.get(id) ?? []) queue.push(child);
+  while (queue.length) {
+    const id = queue.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    members.push(id);
+    for (const child of g.children.get(id) ?? []) queue.push(child);
+    for (const spouse of beside(g, id)) queue.push(spouse);
+  }
+  return members;
+}
+
+/**
+ * Couple blocks whose anchor is a daughter, when her spouse or a descendant uses another surname.
+ * A son who marries out does not fold, and a shared surname never does.
+ * The name is that other surname. Nothing is renamed.
+ */
+export function marriedOutFolds(data: TreeData, g: Graph): MarriedOut[] {
+  const blockOf = new Map<string, Block>();
+  const blocks: Block[] = [];
+  for (const person of data.people) {
+    if (blockOf.has(person.id)) continue;
+    const block: Block = { id: blocks.length, members: [], lines: [], order: [], kids: [], width: 0, kidsWidth: 0 };
+    const stack = [person.id];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      if (blockOf.has(cur)) continue;
+      blockOf.set(cur, block);
+      block.members.push(cur);
+      stack.push(...beside(g, cur));
+    }
+    blocks.push(block);
+  }
+  for (const [child, steps] of g.stepParents) {
+    const birth = g.parents.get(child)?.[0];
+    const host = birth ? blockOf.get(birth) : undefined;
+    if (!host) continue;
+    for (const step of steps) {
+      const own = blockOf.get(step);
+      if (!own || own === host || own.members.length !== 1) continue;
+      if ((g.parents.get(step)?.length ?? 0) > 0 || (g.children.get(step)?.length ?? 0) > 0) continue;
+      own.members = [];
+      host.members.push(step);
+      blockOf.set(step, host);
+    }
+  }
+
+  const folds: MarriedOut[] = [];
+  for (const block of blocks) {
+    if (!block.members.length) continue;
+    const born = block.members.filter((m) => (g.parents.get(m)?.length ?? 0) > 0);
+    const anchor = born.find((m) => g.byId.get(m)!.gender === 'm') ?? born[0];
+    const daughter = anchor ? g.byId.get(anchor) : undefined;
+    if (!daughter || daughter.gender !== 'f') continue;
+    const home = normSurname(daughter.surname);
+    if (!home) continue;
+    const partners = beside(g, daughter.id).filter((id) => block.members.includes(id));
+    const members = branchMembers(g, daughter.id, partners);
+    const different = members.filter((id) => {
+      const surname = normSurname(g.byId.get(id)?.surname ?? '');
+      return surname.length > 0 && surname !== home;
+    });
+    if (!different.length) continue;
+    const named = partners.find((id) => different.includes(id)) ?? different[0];
+    folds.push({ id: daughter.id, anchorId: daughter.id, surname: g.byId.get(named)!.surname.trim(), members });
+  }
+  return folds;
+}
+
+const PILL_RESERVE = 196;
+const FRAME_PAD = 36;
+const FOLD_KEY = 'open-tree:folds';
+
+/** Which married-out branches this viewer has opened. Missing means folded. */
+export function loadOpenFolds(viewerId: string, storage: Pick<Storage, 'getItem'> = localStorage): Set<string> {
+  try {
+    const raw = JSON.parse(storage.getItem(FOLD_KEY) ?? '{}') as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return new Set();
+    const ids = (raw as Record<string, unknown>)[viewerId];
+    if (!Array.isArray(ids)) return new Set();
+    return new Set(ids.filter((id): id is string => typeof id === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveOpenFolds(viewerId: string, open: ReadonlySet<string>, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+  try {
+    const raw = JSON.parse(storage.getItem(FOLD_KEY) ?? '{}') as unknown;
+    const all = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
+    all[viewerId] = [...open];
+    storage.setItem(FOLD_KEY, JSON.stringify(all));
+  } catch {
+    // A private window may refuse storage. The branch still folds for this visit.
+  }
+}
+
+export function computeLayout(data: TreeData, g: Graph, options: LayoutOptions = {}): Layout {
+  const omit = options.omit ?? new Set<string>();
+  const pills = options.pills ?? new Set<string>();
+  const ids = data.people.map((p) => p.id).filter((id) => !omit.has(id));
   const birth = (id: string) => dateValue(g.byId.get(id)?.birthDate) ?? Infinity;
   // Eldest first. A tree from the server gives the order of siblings; otherwise the dates of birth do.
   const age = (x: string, y: string) => -elderOf(g.byId.get(x), g.byId.get(y)) || (birth(x) === birth(y) ? 0 : birth(x) < birth(y) ? -1 : 1);
@@ -118,7 +249,7 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
       if (blockOf.has(cur)) continue;
       blockOf.set(cur, block);
       block.members.push(cur);
-      stack.push(...beside(g, cur));
+      stack.push(...beside(g, cur, omit));
     }
     blocks.push(block);
   }
@@ -248,7 +379,7 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
       else if (g.byId.get(p)!.gender === 'f' && g.byId.get(q)!.gender !== 'f') b.order = [q, p];
       else b.order = [p, q];
     } else {
-      const inBlock = (id: string) => beside(g, id).filter((x) => m.includes(x));
+      const inBlock = (id: string) => beside(g, id, omit).filter((x) => m.includes(x));
       const hub = [...m].sort((x, y) => inBlock(y).length - inBlock(x).length || (x === b.anchor ? -1 : y === b.anchor ? 1 : 0))[0];
       const placeOf = (spouse: string) => {
         const u = g.unions.find((item) => item.key === pairKey(hub, spouse));
@@ -287,6 +418,7 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
     measured.add(b);
     b.kidsWidth = b.kids.reduce((w, k) => w + measure(k), 0) + Math.max(0, b.kids.length - 1) * SIBLING_GAP;
     b.width = Math.max(blockWidth(b), b.kidsWidth);
+    if (b.members.some((id) => pills.has(id))) b.width += PILL_RESERVE;
     return b.width;
   };
 
@@ -412,6 +544,20 @@ export function computeLayout(data: TreeData, g: Graph): Layout {
         maxY: Math.max(...all.map((c) => c.y)) + CARD_H,
       }
     : { minX: 0, minY: 0, maxX: CARD_W, maxY: CARD_H };
+
+  for (const id of pills) {
+    const card = cards.get(id);
+    if (!card) continue;
+    bounds.maxX = Math.max(bounds.maxX, card.x + CARD_W + PILL_RESERVE);
+  }
+  for (const group of options.frames ?? []) {
+    const placed = group.map((id) => cards.get(id)).filter((card): card is CardPos => !!card);
+    if (!placed.length) continue;
+    bounds.minX = Math.min(bounds.minX, Math.min(...placed.map((c) => c.x)) - FRAME_PAD);
+    bounds.minY = Math.min(bounds.minY, Math.min(...placed.map((c) => c.y)) - FRAME_PAD - 28);
+    bounds.maxX = Math.max(bounds.maxX, Math.max(...placed.map((c) => c.x)) + CARD_W + FRAME_PAD);
+    bounds.maxY = Math.max(bounds.maxY, Math.max(...placed.map((c) => c.y)) + CARD_H + FRAME_PAD);
+  }
 
   const rows = [...new Set(all.map((c) => c.gen))].sort((a, b) => a - b).map((n) => ({ gen: n, y: Math.min(...all.filter((c) => c.gen === n).map((c) => c.y)) }));
 

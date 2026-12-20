@@ -291,7 +291,7 @@ describe('adding relatives through the database', () => {
 
       expect(byId.get(childId)).toMatchObject({ given: 'Naina', birthDate: '2026-03-04', parents: [arjun, db.person('ishita')] });
       expect(kin.get(childId)?.roman).toBe('Beti');
-      expect(kin.get(partnerId)?.roman).toBe('Behnoi');
+      expect(kin.get(partnerId)?.roman).toBe('Jija');
       expect(byId.get(parentId)).toMatchObject({ given: 'Ramesh', deceased: true });
       expect(kin.get(parentId)?.roman).toBe('Sasur');
       // No place among the siblings has been set for him, so the year he was given decides.

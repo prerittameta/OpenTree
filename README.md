@@ -122,7 +122,7 @@ Every colour is a named token in `src/tokens.css`. The first block is the light 
 
 ### Adding a language
 
-Relation names live in `src/data/kinshipTerms.ts` as a table keyed by the chain of steps from one person to the other, such as `F.B+` for father’s elder brother. Translating the table adds a language. A relation with no entry is spelled out step by step.
+Relation names live in `src/data/kinshipTerms.ts` as a table keyed by the chain of steps from one person to the other, such as `F.B+` for father’s elder brother. Translating the table adds a language. Each entry is the Devanagari word, the roman word and a short English gloss; English mode shows the roman word with the gloss, such as “Tau (father’s elder brother)”, and Hindi mode shows Hindi only. One regional choice is used throughout (जीजा for any sister’s husband, भाभी for any brother’s wife); where no single word is used everywhere the entry is the plain Hindi chain, such as “दादी के भाई”. A relation with no entry is spelled out step by step.
 
 ## Where this is going
 

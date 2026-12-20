@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Store } from '../lib/backend';
 import { createInvitation, formatDay, INVITATION_DAYS, mayInvite, mayRemove, removalWords, removePerson, type Issued } from '../lib/family';
+import { inviteDestinations, inviteLetter, mailUrl, sendKind, whatsAppUrl } from '../lib/inviteSend';
 import type { FieldGroup, Gender, Lang, Person, TreeData, Visibility } from '../types';
 import { ageOf, birthdayOf, dayMonthOf, fullName, isDeceased, siblingsOf, yearOf, type Graph } from '../lib/graph';
 import { fill, t, useLanguage, type CopyKey } from '../lib/i18n';
@@ -511,7 +512,16 @@ export function ProfilePanel(props: Props) {
           {!parents.length && !partners.length && !children.length && <p className="hint">{t(lang, 'noRelatives')}</p>}
         </section>
 
-        {mayInvite(data, graph, viewerId, person) && <InviteSection person={person} store={props.store} />}
+        {mayInvite(data, graph, viewerId, person) && (
+          <InviteSection
+            person={person}
+            store={props.store}
+            canReadContact={sees('contact')}
+            who={person.given || t(lang, 'thisPerson')}
+            inviter={viewer ? fullName(viewer) : t(lang, 'you')}
+            family={familyCalled(data, person)}
+          />
+        )}
 
         <FamilyShapes
           data={data}
@@ -556,21 +566,45 @@ export function ProfilePanel(props: Props) {
 }
 
 /**
- * Makes an invitation and shows its code. The code is held here, in this one piece of
- * screen, and nowhere else: not in the address, not in storage, not in the tree. It is
- * drawn once, in one place, and is gone when the person presses Done or leaves the profile.
+ * Makes an invitation and shows its code. The code stays on this screen until Done or
+ * until the profile is left: it is not saved in storage or in the tree. Sending it
+ * puts the code only in the WhatsApp or email message opened on this device.
  */
-function InviteSection({ person, store }: { person: Person; store: Store }) {
+/** The family this invitation is for: one the inviter looks after, or the person's own. */
+function familyCalled(data: TreeData, person: Person): string {
+  const theirs = data.families.filter((f) => person.families.includes(f.id));
+  return (theirs.find((f) => f.admins.includes(data.meId)) ?? theirs[0])?.name ?? '';
+}
+
+function InviteSection({
+  person,
+  store,
+  canReadContact,
+  who,
+  inviter,
+  family,
+}: {
+  person: Person;
+  store: Store;
+  /** Contact the server already allowed this inviter to read. A hidden number is not used. */
+  canReadContact: boolean;
+  who: string;
+  inviter: string;
+  family: string;
+}) {
   const { lang } = useLanguage();
   const { busy, error, run } = useAction('invite');
   const [issued, setIssued] = useState<Issued | null>(null);
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+  /** Typed once to open WhatsApp or mail. Never written to the tree or to storage. */
+  const [typed, setTyped] = useState('');
   const name = person.given || t(lang, 'thisPerson');
 
   const make = () =>
     run(async () => {
       setIssued(await createInvitation(store, person.id));
       setCopied('no');
+      setTyped('');
     });
   const copy = async () => {
     if (!issued) return;
@@ -582,10 +616,21 @@ function InviteSection({ person, store }: { person: Person; store: Store }) {
     }
   };
 
+  const letter = issued
+    ? inviteLetter(lang, { who, inviter, family, code: issued.code, date: formatDay(issued.expiresAt) })
+    : null;
+  const known = inviteDestinations(canReadContact, person);
+  const typedKind = sendKind(typed);
+  const typedHref = letter && typedKind === 'email'
+    ? mailUrl(typed, letter.subject, letter.body)
+    : letter && typedKind === 'whatsapp'
+      ? whatsAppUrl(typed, letter.body)
+      : '';
+
   return (
     <section className="section" aria-label={fill(lang, 'inviteTitle', { name })}>
       <h3>{fill(lang, 'inviteTitle', { name })}</h3>
-      {issued ? (
+      {issued && letter ? (
         <div className="code-box" role="group" aria-label={t(lang, 'codeOnce')}>
           <p className="code-label">{fill(lang, 'inviteCode', { name })}</p>
           <p className="code" data-testid="invitation-code">{issued.code}</p>
@@ -600,6 +645,38 @@ function InviteSection({ person, store }: { person: Person; store: Store }) {
           {copied === 'yes' && <p className="hint" role="status">{t(lang, 'copied')}</p>}
           {copied === 'failed' && <p className="hint" role="status">{t(lang, 'copyFailed')}</p>}
           <p className="hint">{fill(lang, 'codeShownOnce', { name, days: String(INVITATION_DAYS), until: formatDay(issued.expiresAt) })}</p>
+          {(known.whatsapp || known.email) ? (
+            <div className="item-actions">
+              {known.whatsapp && (
+                <a className="button" href={whatsAppUrl(known.whatsapp, letter.body)} target="_blank" rel="noreferrer">
+                  {t(lang, 'sendWhatsApp')}
+                </a>
+              )}
+              {known.email && (
+                <a className="button" href={mailUrl(known.email, letter.subject, letter.body)}>
+                  {t(lang, 'sendEmail')}
+                </a>
+              )}
+            </div>
+          ) : (
+            <label className="field">
+              <span>{t(lang, 'sendTyped')}</span>
+              <input
+                type="text"
+                autoComplete="off"
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+              />
+              <p className="hint">{t(lang, 'sendTypedHint')}</p>
+              {typedHref ? (
+                <a className="button" href={typedHref} target={typedKind === 'whatsapp' ? '_blank' : undefined} rel="noreferrer" onClick={() => setTyped('')}>
+                  {t(lang, 'sendNow')}
+                </a>
+              ) : (
+                <button type="button" className="button" disabled>{t(lang, 'sendNow')}</button>
+              )}
+            </label>
+          )}
         </div>
       ) : (
         <>

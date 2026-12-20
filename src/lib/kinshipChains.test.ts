@@ -304,13 +304,14 @@ const CHAINS: [string, string, string, string][] = [
 ];
 
 describe('relation names for the longer chains', () => {
-  it.each(CHAINS)('%s → %s is %s', (from, to, hi, roman, en) => {
+  it.each(CHAINS)('%s → %s is %s', (from, to, hi, roman) => {
     const k = kin(from, to);
     expect(k.named).toBe(true);
     expect(k.hi).toBe(hi);
     expect(k.roman).toBe(roman);
     expect(shortLabel(k, 'hi')).toBe(hi);
-    expect(shortLabel(k, 'en')).toBe(en);
+    // English shows the Indian word on its own, with no bracketed meaning.
+    expect(shortLabel(k, 'en')).toBe(roman);
   });
 
   it('never falls back to Relative for a chain that now has a name', () => {

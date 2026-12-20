@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import type { Lang, TreeData } from '../types';
 import { fullName, isDeceased, yearOf, type Graph } from '../lib/graph';
 import { shortLabel, type Kinship } from '../lib/kinship';
-import { AVATAR, AVATAR_CY, CARD_H, CARD_W, type Layout, type MarriedOut } from '../lib/layout';
+import { AVATAR, AVATAR_CY, CARD_H, CARD_W, type CardPos, type Layout, type MarriedOut } from '../lib/layout';
 import { canSee } from '../lib/privacy';
 import { fill, t } from '../lib/i18n';
 import { familyTextColor, ringColors } from '../lib/theme';
@@ -358,7 +358,7 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
               </button>
             );
           }
-          const placed = fold.members.map((id) => layout.cards.get(id)).filter((card): card is { x: number; y: number } => !!card);
+          const placed = fold.members.map((id) => layout.cards.get(id)).filter((card): card is CardPos => !!card);
           if (!placed.length) return null;
           const x = Math.min(...placed.map((c) => c.x)) - 18;
           const y = Math.min(...placed.map((c) => c.y)) - 28;

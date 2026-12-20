@@ -57,6 +57,101 @@ const MIN_ZOOM = 0.12;
 const MAX_ZOOM = 2.2;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+interface FrameBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** One line, at most this wide, so a long family name ellipsizes instead of wrapping. */
+const FOLD_LABEL = 240;
+
+function placedCards(fold: MarriedOut, cards: Layout['cards']): CardPos[] {
+  return [fold.anchorId, ...fold.members].map((id) => cards.get(id)).filter((card): card is CardPos => !!card);
+}
+
+/**
+ * Open frames, outermost padded most so a nested frame stays inside its parent,
+ * and a spot for each folded pill that is inside some open frame.
+ */
+function foldChrome(folds: readonly MarriedOut[], cards: Layout['cards'], open: ReadonlySet<string> | undefined, labelOf: (fold: MarriedOut) => string) {
+  const openList = folds.filter((fold) => {
+    if (!open?.has(fold.id) || !cards.has(fold.anchorId)) return false;
+    return fold.members.some((id) => cards.has(id));
+  });
+  const depthOf = (fold: MarriedOut) => openList.filter((other) => other.id !== fold.id && other.members.includes(fold.anchorId)).length;
+  const boxes = new Map<string, FrameBox>();
+  for (const fold of openList) {
+    const placed = placedCards(fold, cards);
+    const depth = depthOf(fold);
+    const pad = Math.max(10, 28 - depth * 12);
+    const top = Math.max(16, 36 - depth * 12);
+    const x = Math.min(...placed.map((c) => c.x)) - pad;
+    const y = Math.min(...placed.map((c) => c.y)) - top;
+    boxes.set(fold.id, {
+      x,
+      y,
+      w: Math.max(...placed.map((c) => c.x)) + CARD_W + pad - x,
+      h: Math.max(...placed.map((c) => c.y)) + CARD_H + Math.max(12, pad - 6) - y,
+    });
+  }
+
+  const pills = new Map<string, { x: number; y: number; max: number }>();
+  const seen = new Map<string, number>();
+  for (const fold of folds) {
+    const anchor = cards.get(fold.anchorId);
+    if (!anchor || open?.has(fold.id)) continue;
+    const hosts = openList.filter((other) => other.members.includes(fold.anchorId));
+    const host = hosts.sort((a, b) => boxes.get(a.id)!.w * boxes.get(a.id)!.h - boxes.get(b.id)!.w * boxes.get(b.id)!.h)[0];
+    if (!host) {
+      pills.set(fold.id, { x: anchor.x + CARD_W + 8, y: anchor.y + AVATAR_CY - 18, max: FOLD_LABEL });
+      continue;
+    }
+    const box = boxes.get(host.id)!;
+    const n = seen.get(host.id) ?? 0;
+    seen.set(host.id, n + 1);
+    const text = labelOf(fold);
+    const width = Math.min(FOLD_LABEL, 48 + text.length * 7.5);
+    const max = Math.min(FOLD_LABEL, Math.max(128, box.w - 36));
+    const used = Math.min(width, max);
+    let y = box.y + 12 + n * 40;
+    const cardTop = Math.min(...placedCards(host, cards).map((c) => c.y));
+    if (y + 36 > cardTop - 10) {
+      const grow = y + 36 - (cardTop - 10);
+      box.y -= grow;
+      box.h += grow;
+      y -= grow;
+      for (const [id, at] of pills) {
+        const other = folds.find((item) => item.id === id);
+        if (other && host.members.includes(other.anchorId)) at.y -= grow;
+      }
+    }
+    pills.set(fold.id, { x: box.x + box.w - 14 - used, y, max: used });
+  }
+
+  for (const fold of openList) {
+    const box = boxes.get(fold.id)!;
+    const placed = placedCards(fold, cards);
+    const cardLeft = Math.min(...placed.map((c) => c.x));
+    const cardRight = Math.max(...placed.map((c) => c.x)) + CARD_W;
+    const cardTop = Math.min(...placed.map((c) => c.y));
+    const cardBottom = Math.max(...placed.map((c) => c.y)) + CARD_H;
+    for (const other of openList) {
+      if (other.id === fold.id || !other.members.includes(fold.anchorId)) continue;
+      const host = boxes.get(other.id)!;
+      const gap = 14;
+      box.x = Math.min(cardLeft - 8, Math.max(box.x, host.x + gap));
+      const right = Math.max(cardRight + 8, Math.min(box.x + box.w, host.x + host.w - gap));
+      box.w = right - box.x;
+      box.y = Math.min(cardTop - 10, Math.max(box.y, host.y + gap));
+      const bottom = Math.max(cardBottom + 8, Math.min(box.y + box.h, host.y + host.h - gap));
+      box.h = bottom - box.y;
+    }
+  }
+  return { openList, boxes, pills };
+}
+
 const GENERATIONS: Record<number, 'greatGrandparents' | 'grandparents' | 'parents' | 'children' | 'grandchildren' | 'greatGrandchildren'> = {
   [-3]: 'greatGrandparents',
   [-2]: 'grandparents',
@@ -343,37 +438,40 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
           );
         })}
 
-        {folds.map((fold) => {
-          const open = openFolds?.has(fold.id) ?? false;
-          const anchor = layout.cards.get(fold.anchorId);
-          if (!anchor) return null;
-          if (!open) {
-            return (
-              <button
-                key={fold.id}
-                type="button"
-                className="fold-pill"
-                style={{ transform: `translate(${anchor.x + CARD_W + 8}px, ${anchor.y + AVATAR_CY - 18}px)` }}
-                aria-expanded={false}
-                aria-label={fill(lang, 'foldOpen', { name: foldName(fold, lang) })}
-                onClick={() => {
-                  if (!dragged.current) onToggleFold?.(fold.id);
-                }}
-              >
-                <Icon name="down" />
-                <span>{fill(lang, 'foldFamily', { name: foldName(fold, lang), n: String(fold.members.length) })}</span>
-              </button>
-            );
-          }
-          const placed = [fold.anchorId, ...fold.members].map((id) => layout.cards.get(id)).filter((card): card is CardPos => !!card);
-          if (placed.length < 2) return null;
-          const depth = folds.filter((other) => other.id !== fold.id && openFolds?.has(other.id) && other.members.includes(fold.anchorId) && layout.cards.has(other.anchorId)).length;
-          const pad = 12 + depth * 18;
-          const top = 22 + depth * 20;
-          const x = Math.min(...placed.map((c) => c.x)) - pad;
-          const y = Math.min(...placed.map((c) => c.y)) - top;
-          const w = Math.max(...placed.map((c) => c.x)) + CARD_W + pad - x;
-          const h = Math.max(...placed.map((c) => c.y)) + CARD_H + pad - y;
+        {(() => {
+          const chrome = foldChrome(folds, layout.cards, openFolds, (fold) => fill(lang, 'foldFamily', { name: foldName(fold, lang), n: String(fold.members.length) }));
+          return (
+            <>
+              {[...chrome.pills.entries()].map(([id, at]) => {
+                const fold = folds.find((item) => item.id === id);
+                if (!fold) return null;
+                const name = foldName(fold, lang);
+                return (
+                  <button
+                    key={fold.id}
+                    type="button"
+                    className="fold-pill"
+                    style={{ transform: `translate(${at.x}px, ${at.y}px)`, maxWidth: at.max }}
+                    title={name}
+                    aria-expanded={false}
+                    aria-label={fill(lang, 'foldOpen', { name })}
+                    onClick={() => {
+                      if (!dragged.current) onToggleFold?.(fold.id);
+                    }}
+                  >
+                    <Icon name="down" />
+                    <span>{fill(lang, 'foldFamily', { name, n: String(fold.members.length) })}</span>
+                  </button>
+                );
+              })}
+              {chrome.openList.map((fold) => {
+          const box = chrome.boxes.get(fold.id)!;
+          const x = box.x;
+          const y = box.y;
+          const w = box.w;
+          const h = box.h;
+          const depth = chrome.openList.filter((other) => other.id !== fold.id && other.members.includes(fold.anchorId)).length;
+          const name = foldName(fold, lang);
           return (
             <div key={fold.id}>
               <div className="fold-frame" style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h }} />
@@ -434,15 +532,16 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
                   <button
                     type="button"
                     className="fold-title"
-                    style={{ maxWidth: Math.max(160, w - 36) }}
+                    style={{ maxWidth: Math.min(FOLD_LABEL, Math.max(140, w - 48)) }}
+                    title={name}
                     aria-expanded={true}
-                    aria-label={fill(lang, 'foldClose', { name: foldName(fold, lang) })}
+                    aria-label={fill(lang, 'foldClose', { name })}
                     onClick={() => {
                       if (!dragged.current) onToggleFold?.(fold.id);
                     }}
                   >
                     <Icon name="down" />
-                    <span>{foldName(fold, lang)}</span>
+                    <span>{name}</span>
                   </button>
                   {canRename?.(fold) && (
                     <button
@@ -461,6 +560,9 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
             </div>
           );
         })}
+            </>
+          );
+        })()}
 
         {data.people.map((p) => {
           const pos = layout.cards.get(p.id);

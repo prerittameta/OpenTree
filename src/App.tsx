@@ -3,9 +3,9 @@ import type { Person, TreeData } from './types';
 import { Refusal, type Account, type Backend } from './lib/backend';
 import { buildGraph, fullName } from './lib/graph';
 import { kinshipBetween, kinshipFrom } from './lib/kinship';
-import { computeLayout, loadOpenFolds, marriedOutFolds, saveOpenFolds } from './lib/layout';
+import { computeLayout, loadOpenFolds, marriedOutFolds, saveOpenFolds, type MarriedOut } from './lib/layout';
 import { canEdit, canSee } from './lib/privacy';
-import { loadRequests, loadSentRequests, namesIn, type SentRequest } from './lib/family';
+import { blockFamily, explainAction, loadRequests, loadSentRequests, nameBlock, namesIn, removeBlock, type SentRequest } from './lib/family';
 import { treeOfFamily, visibleFamilyIds } from './lib/groves';
 import { GroveHome } from './components/GroveHome';
 import { CANNOT_ADD, addRelative, askToAddRelative, explain, loadTree, savePerson } from './lib/remote';
@@ -366,6 +366,34 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
     });
   };
 
+  /** The viewer looks after the family the block belongs to, or one the couple is in. */
+  const mayRenameBlock = (fold: MarriedOut) => {
+    if (viewerId !== data.meId) return false;
+    if (fold.familyId) return !!data.families.find((f) => f.id === fold.familyId)?.admins.includes(data.meId);
+    const anchor = drawn.byId.get(fold.anchorId);
+    const partner = fold.partnerId ? drawn.byId.get(fold.partnerId) : undefined;
+    return !!anchor && !!blockFamily(data, data.meId, anchor, ...(partner ? [partner] : []));
+  };
+
+  /** Names the block for the whole family, or with null takes its stored title away. Resolves to what went wrong, in words. */
+  const renameBlock = async (fold: MarriedOut, title: string | null): Promise<string> => {
+    try {
+      if (title === null) {
+        if (fold.rowId) await removeBlock(backend, fold.rowId);
+      } else {
+        const anchor = drawn.byId.get(fold.anchorId);
+        const partner = fold.partnerId ? drawn.byId.get(fold.partnerId) : undefined;
+        const familyId = fold.familyId ?? (anchor ? blockFamily(data, data.meId, anchor, ...(partner ? [partner] : [])) : undefined);
+        if (!familyId) return explainAction(new Refusal('42501', ''), 'block', lang);
+        await nameBlock(backend, familyId, fold.anchorId, fold.partnerId ?? null, title);
+      }
+    } catch (error) {
+      return explainAction(error, 'block', lang);
+    }
+    await refresh();
+    return '';
+  };
+
   const pick = (id: string) => {
     dismissHint();
     if (compare.step === 'first') setCompare({ step: 'second', a: id });
@@ -465,6 +493,8 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
         folds={folds}
         openFolds={openFolds}
         onToggleFold={toggleFold}
+        canRename={mayRenameBlock}
+        onRename={renameBlock}
       />
 
       <TopBar

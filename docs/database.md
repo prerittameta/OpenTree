@@ -2,7 +2,7 @@
 
 Phase 1 moves the family tree from one browser to a server. This page explains, in plain words, what the server stores and how it makes sure a relative reads only what they are allowed to.
 
-The server is [Supabase](https://supabase.com), which is a Postgres database with sign-in in front of it. Everything described here is in the files under `supabase/migrations/`: the first holds the tables and rules, the second two decisions made afterwards, the third makes the order of siblings a stored fact, and the fourth closes what a review of the third found. Three more add invitations, claiming a profile, asking before linking, family admins handing the role on, and removing a person softly (see "Invitations, claims and requests" below), a seventh makes a claim that nobody has finished answering end after 28 days, and two more let a new partner also be a parent and add the time and place of birth (see "A partner who is also a parent" and "Time and place of birth" below), and an eleventh remembers that something changed, for "Last change" and the changes thread on the home screen (see "The changes thread" below). The app reads and changes the tree through all of it; see "The screens for invitations, requests, admins and removing" at the end of the page for what the app shows.
+The server is [Supabase](https://supabase.com), which is a Postgres database with sign-in in front of it. Everything described here is in the files under `supabase/migrations/`: the first holds the tables and rules, the second two decisions made afterwards, the third makes the order of siblings a stored fact, and the fourth closes what a review of the third found. Three more add invitations, claiming a profile, asking before linking, family admins handing the role on, and removing a person softly (see "Invitations, claims and requests" below), a seventh makes a claim that nobody has finished answering end after 28 days, and two more let a new partner also be a parent and add the time and place of birth (see "A partner who is also a parent" and "Time and place of birth" below), and an eleventh remembers that something changed, for "Last change" and the changes thread on the home screen (see "The changes thread" below), and a twelfth adds the titles and frames a family shares around a branch of its tree (see "Family blocks" below). The app reads and changes the tree through all of it; see "The screens for invitations, requests, admins and removing" at the end of the page for what the app shows.
 
 ## The idea in one paragraph
 
@@ -43,6 +43,7 @@ How near you stand to another person decides what you see of them, exactly as in
 | `claim_attempts` | An account that used an invitation and waits for the relatives who have to agree. No browser reads it |
 | `requests` | A question put to one person with an account, which they accept or decline. No browser reads it; `my_requests` and `my_sent_requests` answer for it |
 | `removed_people` | People who have been removed and are hidden from everyone. No browser reads it |
+| `family_blocks` | A title, and a frame, for one branch of a family's tree: a couple or one person to hang from, the family it belongs to and the name the family gave it. Readable by the family's members, written only through functions |
 | `tree_events` | That something changed, with who, where and when, and never what. No browser reads it; `my_activity` answers for it |
 
 **A person's details**, one table per group, so that each group can be shared separately:
@@ -149,6 +150,7 @@ Everything else that changes the tree goes through functions, each of which chec
 | `ask_to_add_relative(...)`, `ask_to_change_union(...)`, `answer_request(request_id, accept)`, `withdraw_request(request_id)`, `my_requests()`, `my_sent_requests()` | Asking before linking | See above |
 | `make_admin(family_id, person_id)`, `step_down(family_id)` | Handing on the admin role, and stepping down | An admin of that family |
 | `remove_person(person_id)`, `restore_person(person_id)`, `my_removed()` | Removing a person from sight and bringing them back | See "Removing a person" |
+| `rename_family_block(family_id, person_id, partner_id, title)`, `remove_family_block(block_id)` | Making a block from a couple, naming or renaming one, and taking a row away | An admin of that family; see "Family blocks" |
 | `my_activity(page_size, before)` | The changes the caller may know of, newest first | Any account with a profile; see "The changes thread" |
 
 A relative added through `add_relative` has no place among their siblings until someone sets one. Until then the app can say "brother" but not "elder brother".
@@ -253,6 +255,35 @@ So a change to a phone number is invisible to everyone who cannot read that pers
 
 The actor is named only where the caller may read the actor's name: otherwise the change comes back without one. A change made at the same moment to several of the caller's families is one row, with those families. A page is at least `page_size` rows (1 to 100, 20 if not given), and holds every change made in the very same millisecond as its last, so that asking for the next page with `before` set to the last time shown never skips one.
 
+## Family blocks
+
+The tree draws a frame and a title around a branch. It finds some on its own: a daughter who married into another surname gets a folded block holding her husband, her children and their families, called by that surname. Those need no row. `family_blocks` holds only what a family chose, in `20261220090000_family_blocks.sql`, not yet applied to the hosted project.
+
+| Column | Holds |
+| --- | --- |
+| `family_id` | The family the block belongs to. Everyone in it reads the same row |
+| `anchor_a`, `anchor_b` | The couple the block hangs from, the smaller id first as in `unions`, or one person when `anchor_b` is empty |
+| `title` | What the family calls it, 1 to 80 characters, no padding. Hindi and English alike |
+| `created_by`, `created_at` | The profile that made the row, and when |
+
+One row for one anchor in one family. A row does one of two things, and the tree tells which:
+
+- if the anchor already has an automatic block, the row only **gives it a title**, and the title wins over the surname;
+- if not, the row **makes a block** from the couple, anchored on whichever of the two has parents in the tree, so there is somewhere to hang a pill. A couple with no parents in the tree (the top of the tree) cannot be grouped; the app does not offer it.
+
+Taking the row away puts an automatic block back to its surname and removes a made one.
+
+**Who reads.** A member of the family, for a block whose people are all in their own tree. So a person who was removed, or a family the viewer does not belong to, shows nothing; a family linked to another does not read the other's blocks. It is only a frame and a title: it adds no column to any other table, and the tests read every other table as eight people before and after a block is made and compare. Who may see what inside a block does not change.
+
+**Who writes.** Only an admin of the family, and only through two functions. Nobody inserts, updates or deletes the table directly, not even an admin, as with every table that holds the shape of the tree.
+
+- `rename_family_block(family_id, person_id, partner_id, title)` makes the row for that couple (or that one person, when `partner_id` is empty) or changes its title. The caller must be an admin of the family; the person, or the partner, must belong to the family; both must be in the caller's tree; and a pair must be a couple, a recorded one or two parents of the same child. Giving it again changes nothing but the title. One refusal for all of these: "You are not allowed to do this." A title that is empty or longer than 80 characters once trimmed is refused in words ("A block's name must be between 1 and 80 characters."). It returns the block's id.
+- `remove_family_block(block_id)` deletes the row, for an admin of its family who can see its people. Same refusal for a block that does not exist.
+
+**Open or closed** is each viewer's own and stays in the browser, as before. It is not stored here.
+
+**What is not recorded.** Making, renaming or removing a block is not an entry in the changes thread. The hosted project that has not had this migration yet simply has no blocks: the app reads the table, and carries on without it if it is missing.
+
 ## What is refused, whoever asks
 
 These would let someone see more than they should, so no rule allows them from a browser:
@@ -265,6 +296,7 @@ These would let someone see more than they should, so no rule allows them from a
 - Bringing a divorced or separated couple back together. It would make the two close family again.
 - Giving someone who has an account a new parent, child, sibling, partner or step-parent without them. `add_relative` refuses; `ask_to_add_relative` asks them instead.
 - Changing a child's birthday without being able to see their year of birth.
+- Writing a family block directly, or by someone who does not look after the family. See "Family blocks".
 - Deleting anyone or anything. A person can be removed from sight, and brought back (see "Removing a person").
 
 The project owner can still do all of these with the secret key, which never goes to a browser.
@@ -308,7 +340,7 @@ The hosted project is "OpenTree" in Mumbai (`ap-south-1`), at `https://msvyqbyhx
 
 All four migrations were applied to it on 13 December 2026. Afterwards `node scripts/check-hosted.mjs` passed: all 18 tables are there, and every read, every write and all eight function calls from a browser that is not signed in were refused. What a signed-in relative can read has only been checked in the tests so far, since the app has no sign-in yet.
 
-The seven migrations after those, `20261214000000_invitations_and_requests.sql`, `20261214010000_family_admins.sql`, `20261214020000_remove_people.sql`, `20261214030000_claims_run_out.sql`, `20261214040000_partner_is_a_parent.sql`, `20261214050000_birth_time_and_place.sql` and `20261214060000_changes_thread.sql`, have not been applied yet. The checking script reads the migrations itself, so it will cover their new tables and functions.
+The seven migrations after those, `20261214000000_invitations_and_requests.sql`, `20261214010000_family_admins.sql`, `20261214020000_remove_people.sql`, `20261214030000_claims_run_out.sql`, `20261214040000_partner_is_a_parent.sql`, `20261214050000_birth_time_and_place.sql` and `20261214060000_changes_thread.sql`, have not been applied yet. The checking script reads the migrations itself, so it will cover their new tables and functions. `20261220090000_family_blocks.sql` is written and tested and has not been applied either.
 
 An earlier project in Sydney (`ap-southeast-2`) received the first migration on 13 December 2026 and passed the same check: all 16 tables were there, and every read, write and function call from a browser that is not signed in was refused. It was about three times slower from Delhi and has been replaced; nothing in this repository points at it any more.
 
@@ -410,6 +442,14 @@ Where the project had no rule, the stricter choice was made. Each of these is a 
 48. **Not every change has a kind.** Recording a step-parent, setting the order of siblings and linking a parent are not logged.
 49. **Locks.** Each logged write now also takes a shared lock on the subject, actor and family rows, which can wait behind the locks `remove_person`, `restore_person`, `add_relative` and `set_visibility` already take. The worst case is a retryable deadlock, never a wrong answer.
 
+**Added with family blocks**
+
+50. **Writing is by function only.** An admin does not insert or update `family_blocks` directly: the two functions check that the couple is a couple and that the people are in the family and in the caller's tree, which a row rule alone would have to repeat. Is that the right reading of "admins write"?
+51. **One block for one anchor.** The tree shows one block for one anchor even if two rows name the same person with different partners; the earliest wins. The server keeps one row per couple, not per anchor, because it does not know which of a couple hangs from the parents.
+52. **A title can outlive the block it named.** If a daughter's family stops being a married-out branch (the surnames are made to agree), her row is still there and now makes a block from the couple. An admin can take it away by hand.
+53. **A block is not logged.** Making or renaming one adds nothing to the changes thread.
+54. **A viewer outside the family sees no title.** A family linked to this one sees the people it may see, but not the family's own titles and blocks.
+
 ## The screens for invitations, requests, admins and removing
 
 The app now reads and calls the functions above through `src/lib/family.ts`. Everything they decide the server decides; the app only chooses which buttons to show and how to word what comes back.
@@ -419,6 +459,7 @@ The app now reads and calls the functions above through `src/lib/family.ts`. Eve
 - **Requests** are in the menu: what is waiting for the viewer, each worded with how the profile stands to them, who asked where they can see that, and what Accept and Decline each do; and what the viewer sent, with Withdraw.
 - **Family admins** lists the members of a family the viewer looks after, with Make admin and Step down. The last admin is told why they cannot step down.
 - **Remove** asks first, names the person and says they can be brought back. The menu lists the people the viewer may bring back (`my_removed`). A person may remove themselves; the account is then left with a screen that offers "Bring me back".
+- **Group as a family** is on the profile of a person with a partner, for an admin of the family, when the couple has someone with parents to hang from and nothing already groups them. It makes a block called "{surname} family". On an open block, an admin sees a pencil beside the title, to name it for everyone, and to go back to the surname (or remove a made block). Hindi and English both. Folded or open stays in this browser.
 - **Last change and the thread** are on the home screen (`src/lib/activity.ts`, `GroveHome.tsx`). "अंतिम बदलाव / Last change, by X" is the first change `my_activity` returns, or "अभी कोई बदलाव दर्ज नहीं / No changes recorded yet". The thread below the trees holds the changes, requests and invitations together, with filters for details, people, couples, admins and requests, and for each tree when the viewer has more than one, and a button for earlier changes. A change says that something changed in words ("Mahesh Sharma’s contact and social changed"), never what. Names come from the tree the server sent, so a locked card stays "a private profile".
 - Every refusal is shown in words chosen for the action (`explainAction`). The server's own text is never shown, because it says the same "no" for every reason on purpose.
 

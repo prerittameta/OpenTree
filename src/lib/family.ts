@@ -12,6 +12,7 @@ import type { Family, Gender, Lang, Person, TreeData } from '../types';
 import { Refusal, type Row, type Store } from './backend';
 import { fill, t, type CopyKey } from './i18n';
 import { isDeceased, type Graph } from './graph';
+import { groupablePartners } from './layout';
 import { canSee, isAdminOf, isMinor } from './privacy';
 
 /** How long an invitation works, as the database makes it. Said to the person making one. */
@@ -73,6 +74,7 @@ export type Action =
   | 'step down'
   | 'remove'
   | 'restore'
+  | 'block'
   | 'load';
 
 /** What the server's plain "no" means for each thing a person can ask for. */
@@ -87,6 +89,7 @@ const NOT_ALLOWED: Record<Action, CopyKey> = {
   'step down': 'refuseStepDown',
   remove: 'refuseRemove',
   restore: 'refuseRestore',
+  block: 'refuseBlock',
   load: 'refuseLoad',
 };
 
@@ -104,6 +107,7 @@ export function explainAction(error: unknown, action: Action, lang: Lang = 'en')
     if (error.code === 'network') return t(lang, 'errNetwork');
     if (error.code === '42501') return t(lang, NOT_ALLOWED[action]);
     if (error.code === '22023' && error.message === LAST_ADMIN) return t(lang, 'errLastAdmin');
+    if (error.code === '22023' && action === 'block') return t(lang, 'blockNameHint');
     if (error.code === '22023' && error.message === THREE_PARENTS && action === 'restore') return t(lang, 'errThreeParents');
   }
   return t(lang, 'errGeneric');
@@ -413,6 +417,37 @@ export const ANSWERED_WORDS: Record<Exclude<RequestState, 'open'>, string> = {
 // ---------------------------------------------------------------------------
 // Family admins
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Family blocks
+// ---------------------------------------------------------------------------
+
+/** The title the app starts a block with: the surname of the couple, written as "Trivedi family". */
+export function defaultBlockTitle(person: Person, partner: Person, lang: Lang = 'en'): string {
+  const named = [person, partner].find((p) => p.gender === 'm' && p.surname.trim()) ?? [person, partner].find((p) => p.surname.trim());
+  return fill(lang, 'foldTitle', { surname: named?.surname.trim() ?? person.given });
+}
+
+/** A family the viewer looks after and the couple belongs to, so that the server will take the block. */
+export function blockFamily(data: TreeData, viewerId: string, ...people: Person[]): string | undefined {
+  return data.families.find((f) => f.admins.includes(viewerId) && people.some((p) => p.families.includes(f.id)))?.id;
+}
+
+/**
+ * Whether to offer "Group as a family" on a profile: the person using the app looks after one
+ * of the couple's families, and the couple has someone to hang from. The server decides.
+ */
+export function groupChoices(data: TreeData, graph: Graph, viewerId: string, person: Person): { partner: Person; familyId: string }[] {
+  if (viewerId !== data.meId) return [];
+  return groupablePartners(data, graph, person)
+    .map((partner) => ({ partner, familyId: blockFamily(data, viewerId, person, partner) }))
+    .filter((choice): choice is { partner: Person; familyId: string } => !!choice.familyId);
+}
+
+/** Makes the block of a couple, or gives the block it already has a new title. For an admin of the family only. */
+export const nameBlock = (store: Store, familyId: string, personId: string, partnerId: string | null, title: string) =>
+  store.call('rename_family_block', { family_id: familyId, person_id: personId, partner_id: partnerId, title }).then(() => undefined);
+export const removeBlock = (store: Store, blockId: string) => store.call('remove_family_block', { block_id: blockId }).then(() => undefined);
 
 export const makeAdmin = (store: Store, familyId: string, personId: string) =>
   store.call('make_admin', { family_id: familyId, person_id: personId }).then(() => undefined);

@@ -119,6 +119,8 @@ export function expectedFor(data: TestTree, viewerId: string | null): Readable {
     families: data.families.filter((f) => seesFamily(f.id)).map((f) => ({ id: f.id, name: f.name, native_name: f.nativeName ?? null, color: f.color })),
     family_members: data.people.filter((p) => inTree(p.id)).flatMap((p) => p.families.filter(seesFamily).map((f) => ({ family_id: f, person_id: p.id }))),
     family_admins: data.families.filter((f) => mine.has(f.id)).flatMap((f) => f.admins.map((a) => ({ family_id: f.id, person_id: a }))),
+    // The test tree starts with no blocks. src/db/blocks.test.ts reads them for itself.
+    family_blocks: [],
     family_links: data.links.filter(([a, b]) => mine.has(a) || mine.has(b)).map(([a, b]) => ({ families: pair(a, b) })),
     parent_links: [
       ...data.people.flatMap((p) => (g.parents.get(p.id) ?? []).filter((parent) => inTree(p.id) && inTree(parent)).map((parent) => ({ child_id: p.id, parent_id: parent, kind: 'birth' }))),

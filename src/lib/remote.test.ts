@@ -29,6 +29,37 @@ const scene = (work: () => Promise<void>) => () => db.sandbox(work);
 const treeOf = async (who: string) => (await signedIn(who, loadTree))!;
 const find = (tree: TreeData, who: string) => tree.people.find((p) => p.id === db.person(who));
 
+describe('the blocks a family shares', () => {
+  it(
+    'reach every member as the same titles, and a tree that has none has no list',
+    scene(async () => {
+      expect((await treeOf('rohit')).blocks).toBeUndefined();
+      await signedIn('mahesh', (store) => store.call('rename_family_block', { family_id: db.family('sharma'), person_id: db.person('mahesh'), partner_id: db.person('kamla'), title: 'The Sharmas of Khurja' }));
+      for (const viewer of ['mahesh', 'kamla', 'rohit']) {
+        const blocks = (await treeOf(viewer)).blocks ?? [];
+        expect(blocks.map((b) => ({ family: db.nameOf(b.familyId), title: b.title, people: [b.a, b.b].map((id) => db.nameOf(id!)).sort() })), viewer).toEqual([
+          { family: 'sharma', title: 'The Sharmas of Khurja', people: ['kamla', 'mahesh'] },
+        ]);
+      }
+      expect((await treeOf('k_raj')).blocks).toBeUndefined();
+    }),
+  );
+
+  it(
+    'are left out, not an error, when the project has no such table yet',
+    scene(async () => {
+      const tree = await signedIn('rohit', (store) =>
+        loadTree({
+          ...store,
+          rows: (source, order, isFunction) => (source === 'family_blocks' ? Promise.reject(new Refusal('42P01', 'no such table')) : store.rows(source, order, isFunction)),
+        }),
+      );
+      expect(tree?.people.length).toBeGreaterThan(10);
+      expect(tree?.blocks).toBeUndefined();
+    }),
+  );
+});
+
 describe('loading the tree from the database', () => {
   it(
     'gives an account that has claimed nobody no tree at all',

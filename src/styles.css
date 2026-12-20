@@ -281,6 +281,77 @@ button {
   background: var(--canvas);
 }
 
+.fold-head {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fold-head .fold-title {
+  position: static;
+}
+
+.fold-edit {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--canvas);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.fold-edit:hover {
+  color: var(--ink);
+}
+
+.fold-rename {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  gap: 6px;
+  width: 280px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+
+.fold-rename label {
+  display: grid;
+  gap: 4px;
+}
+
+.fold-rename input {
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+}
+
+.fold-rename p {
+  margin: 0;
+}
+
+.fold-rename-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .card {
   position: absolute;
   left: 0;

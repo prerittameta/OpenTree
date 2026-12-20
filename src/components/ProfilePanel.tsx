@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { Store } from '../lib/backend';
-import { createInvitation, formatDay, INVITATION_DAYS, mayInvite, mayRemove, removalWords, removePerson, type Issued } from '../lib/family';
+import { createInvitation, defaultBlockTitle, formatDay, groupChoices, nameBlock, INVITATION_DAYS, mayInvite, mayRemove, removalWords, removePerson, type Issued } from '../lib/family';
 import { inviteDestinations, inviteLetter, mailUrl, sendKind, whatsAppUrl } from '../lib/inviteSend';
 import type { FieldGroup, Gender, Lang, Person, TreeData, Visibility } from '../types';
 import { ageOf, birthdayOf, dayMonthOf, fullName, isDeceased, siblingsOf, yearOf, type Graph } from '../lib/graph';
@@ -512,6 +512,8 @@ export function ProfilePanel(props: Props) {
           {!parents.length && !partners.length && !children.length && <p className="hint">{t(lang, 'noRelatives')}</p>}
         </section>
 
+        <GroupSection data={data} graph={graph} viewerId={viewerId} person={person} store={props.store} onChanged={props.onChanged} />
+
         {mayInvite(data, graph, viewerId, person) && (
           <InviteSection
             person={person}
@@ -692,6 +694,57 @@ function InviteSection({
 }
 
 /** Removing someone, after a plain question that names them and says they can be brought back. */
+/** "Group as a family": makes a named block of a couple, the same for everyone in the family. For an admin of the family. */
+function GroupSection({
+  data,
+  graph,
+  viewerId,
+  person,
+  store,
+  onChanged,
+}: {
+  data: TreeData;
+  graph: Graph;
+  viewerId: string;
+  person: Person;
+  store: Store;
+  onChanged(): Promise<void>;
+}) {
+  const { lang } = useLanguage();
+  const { busy, error, run } = useAction('block');
+  const choices = groupChoices(data, graph, viewerId, person);
+  if (!choices.length) return null;
+  return (
+    <section className="section" aria-label={t(lang, 'groupAsFamily')}>
+      <div className="chips">
+        {choices.map(({ partner, familyId }) => (
+          <button
+            key={partner.id}
+            type="button"
+            className="chip is-add"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await nameBlock(store, familyId, person.id, partner.id, defaultBlockTitle(person, partner, lang));
+                await onChanged();
+              })
+            }
+          >
+            <Icon name="plus" size={14} />{' '}
+            {choices.length > 1 ? fill(lang, 'groupAsFamilyWith', { name: partner.given || t(lang, 'thisPerson') }) : t(lang, 'groupAsFamily')}
+          </button>
+        ))}
+      </div>
+      <p className="hint">{t(lang, 'groupAsFamilyNote')}</p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function RemoveSection({ person, isMe, store, onRemoved }: { person: Person; isMe: boolean; store: Store; onRemoved(name: string): void }) {
   const { lang } = useLanguage();
   const { busy, error, run, clear } = useAction('remove');

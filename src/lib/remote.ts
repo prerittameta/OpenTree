@@ -5,7 +5,7 @@
  * The server sends only what the signed-in account may see and refuses what it may
  * not change. Nothing here decides either; it only reports what the server did.
  */
-import type { Family, FieldGroup, Gender, Person, TreeData, Union, Visibility } from '../types';
+import type { Family, FamilyBlock, FieldGroup, Gender, Person, TreeData, Union, Visibility } from '../types';
 import { Refusal, type Row, type Store } from './backend';
 import { isDeceased } from './graph';
 import { GROUP_LABEL } from './privacy';
@@ -111,7 +111,7 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
 
   const [
     people, families, members, admins, links, parentLinks, unions, unionDetails,
-    identity, about, heritage, birthday, personal, contact, levels, order, ended,
+    identity, about, heritage, birthday, personal, contact, levels, order, ended, blocks,
   ] = await Promise.all([
     store.rows('people', ['id']),
     store.rows('families', ['id']),
@@ -130,6 +130,8 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
     store.rows('person_visibility', ['person_id', 'field_group']),
     store.rows('sibling_order', ['parent_id', 'child_id'], true),
     store.rows('ended_unions', ['union_id'], true),
+    // A project that has not had the blocks migration yet has no such table. The tree is the same without it.
+    store.rows('family_blocks', ['created_at', 'id']).catch(() => [] as Row[]),
   ]);
 
   const byId = new Map<string, Person>();
@@ -226,6 +228,16 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
     return union;
   });
 
+  const blockList: FamilyBlock[] = blocks
+    .filter((row) => byId.has(String(row.anchor_a)) && (row.anchor_b == null || byId.has(String(row.anchor_b))) && typeof row.title === 'string' && row.title.trim() !== '')
+    .map((row) => ({
+      id: String(row.id),
+      familyId: String(row.family_id),
+      a: String(row.anchor_a),
+      ...(row.anchor_b == null ? {} : { b: String(row.anchor_b) }),
+      title: String(row.title).trim(),
+    }));
+
   return {
     version: 1,
     people: [...byId.values()],
@@ -233,6 +245,7 @@ export async function loadTree(store: Store): Promise<TreeData | null> {
     families: familyList,
     links: links.map((row) => [String(row.family_a), String(row.family_b)]),
     meId: String(claim.person_id),
+    ...(blockList.length ? { blocks: blockList } : {}),
   };
 }
 
@@ -270,6 +283,7 @@ export const DATABASE_WORDS = new Set([
   'Only a marriage can end in a divorce.',
   'Count marriages from 1.',
   'A family needs an admin. Make someone else an admin first.',
+  'A block’s name must be between 1 and 80 characters.',
 ]);
 
 /** Why the server turned something down, in plain words. `notAllowed` says it for a plain "no". */

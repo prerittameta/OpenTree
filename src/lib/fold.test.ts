@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FamilyBlock, Person, TreeData, Union } from '../types';
 import { buildGraph } from './graph';
-import { foldName, groupablePartners, marriedOutFolds } from './layout';
+import { foldDrawing, foldName, groupablePartners, marriedOutFolds } from './layout';
 
 function person(id: string, gender: Person['gender'], surname: string, parents: string[] = []): Person {
   return { id, given: id, surname, gender, parents, families: ['f'] };
@@ -42,22 +42,29 @@ describe('married-out branches', () => {
     expect(found[0].surname).toBe('Trivedi');
     expect(found[0].members).toEqual(expect.arrayContaining(['ashish', 'child']));
     expect(found[0].members).not.toContain('purnima');
+    expect(found[0].defaultOpen).toBe(false);
+    expect(found[0].namedFor).toBeUndefined();
   });
 
-  it('does not fold a son who married into another surname', () => {
+  it('folds a son who has children, and titles the block with his name', () => {
     const found = foldsOf(
       [
         ...parents,
-        person('son', 'm', 'Vyas', ['father', 'mother']),
+        person('bhawar', 'm', 'Ameta', ['father', 'mother']),
         person('wife', 'f', 'Sharma'),
-        person('child', 'm', 'Vyas', ['son', 'wife']),
+        person('child', 'm', 'Ameta', ['bhawar', 'wife']),
       ],
-      [{ id: 'u', a: 'son', b: 'wife' }],
+      [{ id: 'u', a: 'bhawar', b: 'wife' }],
     );
-    expect(found).toEqual([]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ anchorId: 'bhawar', namedFor: 'bhawar Ameta', defaultOpen: true });
+    expect(found[0].members).toEqual(expect.arrayContaining(['wife', 'child']));
+    expect(found[0].members).not.toContain('bhawar');
+    expect(foldName(found[0], 'en')).toBe("bhawar Ameta's family");
+    expect(foldName({ ...found[0], nativeName: 'भंवर अमेता' }, 'hi')).toBe('भंवर अमेता का परिवार');
   });
 
-  it('does not fold when the spouse and children share the daughter’s surname', () => {
+  it('titles a daughter by her own name when everyone shares the surname she was born into', () => {
     const found = foldsOf(
       [
         ...parents,
@@ -67,7 +74,49 @@ describe('married-out branches', () => {
       ],
       [{ id: 'u', a: 'purnima', b: 'husband' }],
     );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ anchorId: 'purnima', namedFor: 'purnima Vyas', defaultOpen: true });
+    expect(foldName(found[0], 'en')).toBe("purnima Vyas's family");
+  });
+
+  it('gives a childless couple no block', () => {
+    const found = foldsOf(
+      [
+        ...parents,
+        person('son', 'm', 'Vyas', ['father', 'mother']),
+        person('wife', 'f', 'Sharma'),
+      ],
+      [{ id: 'u', a: 'son', b: 'wife' }],
+    );
     expect(found).toEqual([]);
+  });
+
+  it('hides a son’s block when the block above him is folded', () => {
+    const people = [
+      person('great', 'm', 'Vyas'),
+      person('father', 'm', 'Vyas', ['great']),
+      person('mother', 'f', 'Vyas'),
+      person('bhawar', 'm', 'Vyas', ['father', 'mother']),
+      person('wife', 'f', 'Vyas'),
+      person('child', 'm', 'Vyas', ['bhawar', 'wife']),
+    ];
+    const unions: Union[] = [
+      { id: 'u1', a: 'father', b: 'mother' },
+      { id: 'u2', a: 'bhawar', b: 'wife' },
+    ];
+    const found = foldsOf(people, unions);
+    const outer = found.find((fold) => fold.anchorId === 'father');
+    const inner = found.find((fold) => fold.anchorId === 'bhawar');
+    expect(outer?.members).toEqual(expect.arrayContaining(['bhawar', 'wife', 'child']));
+    expect(inner?.members).toEqual(expect.arrayContaining(['wife', 'child']));
+    const open = foldDrawing(found, new Set(), new Set());
+    expect(open.omit.has('bhawar')).toBe(false);
+    expect(open.frames.some((frame) => frame.includes('bhawar') && frame.includes('child'))).toBe(true);
+    const folded = foldDrawing(found, new Set(), new Set(['father']));
+    expect(folded.omit.has('bhawar')).toBe(true);
+    expect(folded.omit.has('wife')).toBe(true);
+    expect(folded.omit.has('child')).toBe(true);
+    expect(folded.frames.some((frame) => frame.includes('bhawar'))).toBe(false);
   });
 
   it('folds a daughter who is recorded with her married surname, as the owner’s family has her', () => {
@@ -96,23 +145,26 @@ describe('married-out branches', () => {
         person('mother', 'f', ''),
         person('purnima', 'f', 'Trivedi', ['father', 'mother']),
         person('ashish', 'm', 'Trivedi'),
+        person('child', 'm', 'Trivedi', ['purnima', 'ashish']),
       ],
       [{ id: 'u', a: 'purnima', b: 'ashish' }],
     );
     expect(found.map((f) => f.anchorId)).toEqual(['purnima']);
   });
 
-  it('does not fold a daughter recorded with her married surname when the family bears it too', () => {
+  it('does not call it a married-in surname when the family already bears that surname', () => {
     const found = foldsOf(
       [
         person('father', 'm', 'Trivedi'),
         person('mother', 'f', 'Trivedi'),
         person('purnima', 'f', 'Vyas', ['father', 'mother']),
         person('ashish', 'm', 'Trivedi'),
+        person('child', 'm', 'Trivedi', ['purnima', 'ashish']),
       ],
       [{ id: 'u', a: 'purnima', b: 'ashish' }],
     );
-    expect(found).toEqual([]);
+    expect(found[0].namedFor).toBe('purnima Vyas');
+    expect(foldName(found[0], 'en')).toBe("purnima Vyas's family");
   });
 });
 
@@ -144,7 +196,7 @@ describe('titles the family chose', () => {
     expect(fold.manual).toBeUndefined();
   });
 
-  it('makes a block of a couple that would not fold, anchored on the one who has parents', () => {
+  it('puts a stored title ahead of the son’s own name', () => {
     const family = [
       ...parents,
       person('son', 'm', 'Vyas', ['father', 'mother']),
@@ -152,12 +204,26 @@ describe('titles the family chose', () => {
       person('child', 'm', 'Vyas', ['son', 'wife']),
     ];
     const marriage: Union[] = [{ id: 'u', a: 'son', b: 'wife' }];
+    expect(foldsOf(family, marriage)[0].namedFor).toBe('son Vyas');
+    const found = foldsOf(family, marriage, [{ id: 'b1', familyId: 'f', a: 'son', b: 'wife', title: 'Son’s house' }]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ id: 'son', anchorId: 'son', partnerId: 'wife', title: 'Son’s house' });
+    expect(found[0].manual).toBeUndefined();
+    expect(foldName(found[0], 'en')).toBe('Son’s house');
+    expect(foldName(found[0], 'hi')).toBe('Son’s house');
+  });
+
+  it('still makes a block an admin asked for when the couple has no children', () => {
+    const family = [
+      ...parents,
+      person('son', 'm', 'Vyas', ['father', 'mother']),
+      person('wife', 'f', 'Vyas'),
+    ];
+    const marriage: Union[] = [{ id: 'u', a: 'son', b: 'wife' }];
     expect(foldsOf(family, marriage)).toEqual([]);
     const found = foldsOf(family, marriage, [{ id: 'b1', familyId: 'f', a: 'son', b: 'wife', title: 'Son’s house' }]);
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ id: 'block:b1', anchorId: 'son', partnerId: 'wife', title: 'Son’s house', manual: true });
-    expect(found[0].members).toEqual(expect.arrayContaining(['wife', 'child']));
-    expect(found[0].members).not.toContain('son');
+    expect(found[0]).toMatchObject({ id: 'block:b1', anchorId: 'son', partnerId: 'wife', title: 'Son’s house', manual: true, defaultOpen: false });
   });
 
   it('leaves out a block whose people are not in the tree, or who have no parents to hang from', () => {

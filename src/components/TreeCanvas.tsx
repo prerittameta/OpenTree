@@ -346,8 +346,8 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
         {folds.map((fold) => {
           const open = openFolds?.has(fold.id) ?? false;
           const anchor = layout.cards.get(fold.anchorId);
+          if (!anchor) return null;
           if (!open) {
-            if (!anchor) return null;
             return (
               <button
                 key={fold.id}
@@ -365,12 +365,15 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
               </button>
             );
           }
-          const placed = fold.members.map((id) => layout.cards.get(id)).filter((card): card is CardPos => !!card);
-          if (!placed.length) return null;
-          const x = Math.min(...placed.map((c) => c.x)) - 18;
-          const y = Math.min(...placed.map((c) => c.y)) - 28;
-          const w = Math.max(...placed.map((c) => c.x)) + CARD_W + 18 - x;
-          const h = Math.max(...placed.map((c) => c.y)) + CARD_H + 12 - y;
+          const placed = [fold.anchorId, ...fold.members].map((id) => layout.cards.get(id)).filter((card): card is CardPos => !!card);
+          if (placed.length < 2) return null;
+          const depth = folds.filter((other) => other.id !== fold.id && openFolds?.has(other.id) && other.members.includes(fold.anchorId) && layout.cards.has(other.anchorId)).length;
+          const pad = 12 + depth * 18;
+          const top = 22 + depth * 20;
+          const x = Math.min(...placed.map((c) => c.x)) - pad;
+          const y = Math.min(...placed.map((c) => c.y)) - top;
+          const w = Math.max(...placed.map((c) => c.x)) + CARD_W + pad - x;
+          const h = Math.max(...placed.map((c) => c.y)) + CARD_H + pad - y;
           return (
             <div key={fold.id}>
               <div className="fold-frame" style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h }} />
@@ -427,10 +430,11 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
                   )}
                 </form>
               ) : (
-                <div className="fold-head" style={{ transform: `translate(${x + 12}px, ${y - 14}px)` }}>
+                <div className="fold-head" style={{ transform: `translate(${x + 12}px, ${y - 14}px)`, zIndex: 2 + depth }}>
                   <button
                     type="button"
                     className="fold-title"
+                    style={{ maxWidth: Math.max(160, w - 36) }}
                     aria-expanded={true}
                     aria-label={fill(lang, 'foldClose', { name: foldName(fold, lang) })}
                     onClick={() => {

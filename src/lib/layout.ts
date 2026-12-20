@@ -1,5 +1,5 @@
 import type { FamilyBlock, Lang, Person, TreeData } from '../types';
-import { dateValue, elderOf, pairKey, parentKey, type Graph } from './graph';
+import { dateValue, elderOf, fullName, pairKey, parentKey, type Graph } from './graph';
 import { fill } from './i18n';
 
 export const CARD_W = 148;
@@ -67,23 +67,36 @@ export interface Layout {
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
 
-/** A daughter who married into another surname, and the people who fold with that surname. */
+/**
+ * A couple with children, and the people who fold with them.
+ * A daughter who married into another surname is named by that surname.
+ * Any other couple is named by the person the block hangs from.
+ */
 export interface MarriedOut {
-  /** The daughter's id. One daughter anchors one folded branch. */
+  /** The anchor's id. One person anchors one folded branch. */
   id: string;
   anchorId: string;
-  /** Surname as written on the spouse, or on a child when the spouse shares hers. */
+  /** Married-in surname, or the anchor's own surname when the block is named for them. */
   surname: string;
-  /** Spouse, children and their own families. The daughter is not in this list. */
+  /** Spouse, children and their own families. The anchor is not in this list: they stay when it folds. */
   members: string[];
-  /** The title the family chose, kept on the server. It wins over the surname. */
+  /** The title the family chose, kept on the server. It wins over the automatic name. */
   title?: string;
+  /** Given name and surname, when the block is titled by the person rather than a married-in surname. */
+  namedFor?: string;
+  /** The same name in the person's own script, used for Hindi. */
+  nativeName?: string;
+  /**
+   * A block named for a son or for someone who stayed in the birth surname starts open,
+   * so the tree is unchanged on first look apart from the frame. A married-out daughter starts folded.
+   */
+  defaultOpen: boolean;
   /** The other half of the couple this block hangs from, when there is one. */
   partnerId?: string;
   /** The stored row that gave this block its title or made it, and the family it belongs to. */
   rowId?: string;
   familyId?: string;
-  /** A block an admin made from a couple, not found by its surname. */
+  /** A block an admin made from a couple that would not fold on its own. */
   manual?: boolean;
 }
 
@@ -181,18 +194,46 @@ function storedRow(data: TreeData, anchor: string): FamilyBlock | undefined {
   return data.blocks?.find((row) => (row.a === anchor || row.b === anchor) && row.title.trim());
 }
 
-/** What a block is called: the title the family chose, or the surname that sets it apart. */
-export function foldName(fold: Pick<MarriedOut, 'title' | 'surname'>, lang: Lang): string {
-  return fold.title?.trim() || fill(lang, 'foldTitle', { surname: fold.surname });
+/** What a block is called: the title the family chose, or the person's name, or the married-in surname. */
+export function foldName(fold: Pick<MarriedOut, 'title' | 'surname' | 'namedFor' | 'nativeName'>, lang: Lang): string {
+  const chosen = fold.title?.trim();
+  if (chosen) return chosen;
+  if (fold.namedFor) {
+    const name = lang === 'hi' && fold.nativeName?.trim() ? fold.nativeName.trim() : fold.namedFor;
+    return fill(lang, 'foldPersonTitle', { name });
+  }
+  return fill(lang, 'foldTitle', { surname: fold.surname });
+}
+
+/** Open for this viewer: a married-out branch only when they opened it, a son's branch unless they folded it. */
+export function foldIsOpen(fold: Pick<MarriedOut, 'id' | 'defaultOpen'>, open: ReadonlySet<string>, shut: ReadonlySet<string> = new Set()): boolean {
+  return fold.defaultOpen ? !shut.has(fold.id) : open.has(fold.id);
+}
+
+/** Who drops out of the drawing, who keeps a pill, and which cards an open frame wraps (the couple and everyone inside). */
+export function foldDrawing(folds: readonly MarriedOut[], open: ReadonlySet<string>, shut: ReadonlySet<string> = new Set()) {
+  const omit = new Set<string>();
+  const pills = new Set<string>();
+  const frames: string[][] = [];
+  const closed = folds.filter((fold) => !foldIsOpen(fold, open, shut));
+  for (const fold of closed) for (const id of fold.members) omit.add(id);
+  for (const fold of folds) {
+    // Folding an outer block hides the blocks inside it. Their anchor is one of the people put away.
+    if (omit.has(fold.anchorId)) continue;
+    if (foldIsOpen(fold, open, shut)) frames.push([fold.anchorId, ...fold.members]);
+    else pills.add(fold.anchorId);
+  }
+  return { omit, pills, frames };
 }
 
 /**
- * Couple blocks whose anchor is a daughter, when her spouse or a descendant uses another surname.
- * A son who marries out does not fold, and a shared surname never does.
- * "Another surname" means another than the one she was born into, from her parents or the
- * family the tree is titled with, because her own recorded surname is usually her married one.
- * The name is that other surname, unless the family stored a title for the block.
- * A block an admin made from a couple joins the list, anchored on whichever of the two has parents.
+ * Every couple with children, when one of them has parents in the tree to hang from.
+ * The block wraps the spouse, the children and their own families. The couple at the top
+ * of a tree has nobody above, so it stays without a block.
+ * A daughter whose spouse or a descendant uses another surname than the one she was born
+ * into is titled by that surname, and starts folded. Every other couple is titled by the
+ * anchor's own name and starts open. A title stored for the couple wins over either.
+ * A block an admin made from a couple that has no children still joins the list.
  */
 export function marriedOutFolds(data: TreeData, g: Graph): MarriedOut[] {
   const blockOf = new Map<string, Block>();
@@ -228,29 +269,33 @@ export function marriedOutFolds(data: TreeData, g: Graph): MarriedOut[] {
   for (const block of blocks) {
     if (!block.members.length) continue;
     const born = block.members.filter((m) => (g.parents.get(m)?.length ?? 0) > 0);
-    const anchor = born.find((m) => g.byId.get(m)!.gender === 'm') ?? born[0];
-    const daughter = anchor ? g.byId.get(anchor) : undefined;
-    if (!daughter || daughter.gender !== 'f') continue;
-    const home = birthSurname(data, g, daughter);
-    if (!home) continue;
-    const partners = beside(g, daughter.id).filter((id) => block.members.includes(id));
-    const members = branchMembers(g, daughter.id, partners);
+    const anchorId = born.find((m) => g.byId.get(m)!.gender === 'm') ?? born[0];
+    const anchor = anchorId ? g.byId.get(anchorId) : undefined;
+    if (!anchor) continue;
+    const partners = beside(g, anchor.id).filter((id) => block.members.includes(id));
+    const members = branchMembers(g, anchor.id, partners);
+    const hasChildren = [anchor.id, ...partners].some((id) => (g.children.get(id) ?? []).some((child) => members.includes(child)));
+    if (!hasChildren) continue;
+    const home = birthSurname(data, g, anchor);
     const different = members.filter((id) => {
       const surname = normSurname(g.byId.get(id)?.surname ?? '');
       return surname.length > 0 && surname !== home;
     });
-    if (!different.length) continue;
-    const named = partners.find((id) => different.includes(id)) ?? different[0];
-    const row = storedRow(data, daughter.id);
+    const marriedOut = anchor.gender === 'f' && !!home && different.length > 0;
+    const named = marriedOut ? (partners.find((id) => different.includes(id)) ?? different[0]) : anchor.id;
+    const row = storedRow(data, anchor.id);
     folds.push({
-      id: daughter.id,
-      anchorId: daughter.id,
+      id: anchor.id,
+      anchorId: anchor.id,
       surname: g.byId.get(named)!.surname.trim(),
       members,
-      title: row?.title.trim(),
+      title: row?.title.trim() || undefined,
+      namedFor: marriedOut ? undefined : fullName(anchor),
+      nativeName: marriedOut ? undefined : anchor.nativeName,
+      defaultOpen: !marriedOut,
       rowId: row?.id,
       familyId: row?.familyId,
-      partnerId: row ? (row.a === daughter.id ? row.b : row.a) : partners[0],
+      partnerId: row ? (row.a === anchor.id ? row.b : row.a) : partners[0],
     });
   }
 
@@ -274,6 +319,7 @@ export function marriedOutFolds(data: TreeData, g: Graph): MarriedOut[] {
       rowId: row.id,
       familyId: row.familyId,
       partnerId: other?.id,
+      defaultOpen: false,
       manual: true,
     });
   }
@@ -296,13 +342,13 @@ export function groupablePartners(data: TreeData, g: Graph, person: Person): Per
 }
 
 const PILL_RESERVE = 196;
-const FRAME_PAD = 36;
+const FRAME_PAD = 72;
 const FOLD_KEY = 'open-tree:folds';
+const SHUT_KEY = 'open-tree:folds-shut';
 
-/** Which married-out branches this viewer has opened. Missing means folded. */
-export function loadOpenFolds(viewerId: string, storage: Pick<Storage, 'getItem'> = localStorage): Set<string> {
+function readFoldSet(storage: Pick<Storage, 'getItem'>, key: string, viewerId: string): Set<string> {
   try {
-    const raw = JSON.parse(storage.getItem(FOLD_KEY) ?? '{}') as unknown;
+    const raw = JSON.parse(storage.getItem(key) ?? '{}') as unknown;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return new Set();
     const ids = (raw as Record<string, unknown>)[viewerId];
     if (!Array.isArray(ids)) return new Set();
@@ -312,15 +358,33 @@ export function loadOpenFolds(viewerId: string, storage: Pick<Storage, 'getItem'
   }
 }
 
-export function saveOpenFolds(viewerId: string, open: ReadonlySet<string>, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+function writeFoldSet(storage: Pick<Storage, 'getItem' | 'setItem'>, key: string, viewerId: string, ids: ReadonlySet<string>): void {
   try {
-    const raw = JSON.parse(storage.getItem(FOLD_KEY) ?? '{}') as unknown;
+    const raw = JSON.parse(storage.getItem(key) ?? '{}') as unknown;
     const all = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
-    all[viewerId] = [...open];
-    storage.setItem(FOLD_KEY, JSON.stringify(all));
+    all[viewerId] = [...ids];
+    storage.setItem(key, JSON.stringify(all));
   } catch {
     // A private window may refuse storage. The branch still folds for this visit.
   }
+}
+
+/** Which married-out branches this viewer has opened. Missing means folded. */
+export function loadOpenFolds(viewerId: string, storage: Pick<Storage, 'getItem'> = localStorage): Set<string> {
+  return readFoldSet(storage, FOLD_KEY, viewerId);
+}
+
+export function saveOpenFolds(viewerId: string, open: ReadonlySet<string>, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+  writeFoldSet(storage, FOLD_KEY, viewerId, open);
+}
+
+/** Son's branches this viewer has folded. Missing means open. */
+export function loadShutFolds(viewerId: string, storage: Pick<Storage, 'getItem'> = localStorage): Set<string> {
+  return readFoldSet(storage, SHUT_KEY, viewerId);
+}
+
+export function saveShutFolds(viewerId: string, shut: ReadonlySet<string>, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+  writeFoldSet(storage, SHUT_KEY, viewerId, shut);
 }
 
 export function computeLayout(data: TreeData, g: Graph, options: LayoutOptions = {}): Layout {

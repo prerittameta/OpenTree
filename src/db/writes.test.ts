@@ -198,23 +198,28 @@ describe('widening your own view by writing', () => {
     });
   });
 
-  it('is refused when an admin marks a living relative as passed away to open their age and blood group', async () => {
-    // Mahesh looks after the Sharmas. Rohit is his nephew: family, not close.
+  it('lets whoever may edit a name also record that the person has passed away, and the date', async () => {
+    // Mahesh looks after the Sharmas. Rohit is his nephew: Mahesh may edit his name but cannot see his age and blood group.
     await db.as(db.user('mahesh'), async (q) => {
       expect(await reads(q, 'identity', 'rohit')).toBe(true);
       expect(await reads(q, 'personal', 'rohit')).toBe(false);
-      expect((await db.refused(q, 'update person_identity set deceased = true where person_id = $1', [db.person('rohit')])).code).toBe(DENIED);
-      expect((await db.refused(q, 'update person_identity set death_date = $2 where person_id = $1', [db.person('rohit'), '2026'])).code).toBe(DENIED);
-      expect(await reads(q, 'personal', 'rohit')).toBe(false);
-      // Other changes to the same row still go through.
-      expect((await q('update person_identity set nickname = $2 where person_id = $1 returning 1', [db.person('rohit'), 'Bunty ji'])).length).toBe(1);
-      // Anita had already passed away, so correcting her record opens nothing new.
+      expect((await q('update person_identity set deceased = true where person_id = $1 returning 1', [db.person('rohit')])).length).toBe(1);
+      expect((await q('update person_identity set death_date = $2 where person_id = $1 returning 1', [db.person('rohit'), '2026'])).length).toBe(1);
+      // A level nobody chose follows the default for someone who has passed away: the family.
+      expect(await reads(q, 'personal', 'rohit')).toBe(true);
+      // Anita had already passed away: correcting her record still works.
       expect((await q('update person_identity set death_date = $2 where person_id = $1 returning 1', [db.person('anita'), '1997-08-23'])).length).toBe(1);
     });
-    // Rajesh's father can already see his son's age, so recording a death shows him nothing new.
     await db.as(db.user('mahesh'), async (q) => {
       expect(await reads(q, 'personal', 'rajesh')).toBe(true);
       expect((await q('update person_identity set deceased = true where person_id = $1 returning 1', [db.person('rajesh')])).length).toBe(1);
+    });
+  });
+
+  it('still refuses recording a passing to someone who may not edit the name', async () => {
+    // Aditi is not an admin of the Sharmas and is not a parent of Rohit: the update reaches no row.
+    await db.as(db.user('aditi'), async (q) => {
+      expect((await q('update person_identity set deceased = true where person_id = $1 returning 1', [db.person('rohit')])).length).toBe(0);
     });
   });
 

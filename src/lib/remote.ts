@@ -316,7 +316,6 @@ export async function savePerson(store: Store, before: Person, after: Person): P
   }
 
   const passed = isDeceased(after);
-  const passing = passed && !isDeceased(before);
   if (passed !== isDeceased(before)) set('identity', 'deceased', passed);
   if (!sameText(before.deathDate, passed ? after.deathDate : undefined)) set('identity', 'death_date', passed ? storedDate(after.deathDate) : null);
 
@@ -339,11 +338,7 @@ export async function savePerson(store: Store, before: Person, after: Person): P
     const values = changes[group];
     if (!values) continue;
     const notAllowed =
-      group === 'identity' && passing
-        ? `Only someone who can see ${who}’s age and blood group can record that they have passed away.`
-        : group === 'birthday'
-          ? 'Only someone who can also see the year of birth can change the birthday, or its time and place.'
-          : undefined;
+      group === 'birthday' ? 'Only someone who can also see the year of birth can change the birthday, or its time and place.' : undefined;
     await attempt(GROUP_LABEL[group], () => store.change(GROUP_TABLE[group], 'person_id', after.id, values), notAllowed);
   }
 

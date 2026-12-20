@@ -219,14 +219,14 @@ describe('saving through the database', () => {
       const after: Person = { ...before, city: 'Meerut', phone: '+91 11111 11111', deceased: true, visibility: { about: 'linked' } };
       const problems = await signedIn('arjun', (store) => savePerson(store, before, after));
       expect(problems).toEqual([
-        'Name and photo: only someone who can see Mahesh’s age and blood group can record that they have passed away.',
         'Contact and social: you are not allowed to change this.',
         'Who can see “About”: only Mahesh can choose this once they have an account of their own.',
       ]);
 
       expect((await stored('person_about', 'mahesh')).city).toBe('Meerut');
       expect((await stored('person_contact', 'mahesh')).phone).toBe(db.data.people.find((p) => p.id === 'mahesh')!.phone);
-      expect((await stored('person_identity', 'mahesh')).deceased).toBe(false);
+      // Whoever may edit the name may record that the person has passed away.
+      expect((await stored('person_identity', 'mahesh')).deceased).toBe(true);
       expect(await db.admin('select 1 from person_visibility where person_id = $1', [db.person('mahesh')])).toEqual([]);
     }),
   );

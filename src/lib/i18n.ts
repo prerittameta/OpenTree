@@ -260,7 +260,6 @@ export const UI = copy({
   aboutThem: { hi: 'परिचय', en: 'About' },
   passedLabel: { hi: 'गुज़र चुके', en: 'Passed away' },
   dateOfPassing: { hi: 'मृत्यु तिथि', en: 'Date of passing' },
-  canRecordPassing: { hi: 'केवल वही यह दर्ज कर सकता है जो {name} की आयु और रक्त समूह देख सकता है।', en: 'Only someone who can see {name}’s age and blood group can record that they have passed away.' },
   cannotChange: { hi: '{group}: {name} ने इसे यहाँ बदलने नहीं दिया।', en: '{group}: {name} {note}, so you cannot change it here.' },
   birthdayLocked: { hi: '{group}: जन्म की तिथि, समय या स्थान वही बदल सकता है जो {name} का जन्म वर्ष भी देख सकता हो।', en: '{group}: only someone who can also see {name}’s year of birth can change the date, time or place.' },
   hideMe: { hi: 'इसे निजी रखते हैं', en: 'keeps this private' },

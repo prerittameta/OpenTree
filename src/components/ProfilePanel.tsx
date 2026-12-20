@@ -251,9 +251,6 @@ export function ProfilePanel(props: Props) {
         setSaving(false);
       }
     };
-    // Recording a passing opens the age and blood group to the family, so the server takes it only from someone who already sees them.
-    const mayRecordPassing = isDeceased(person) || sees('personal');
-
     return (
       <aside className="panel" aria-label={`Edit ${fullName(person)}`}>
         {header}
@@ -343,10 +340,9 @@ export function ProfilePanel(props: Props) {
                     </select>
                   </label>
                   <label className="check">
-                    <input type="checkbox" checked={isDeceased(draft)} disabled={!mayRecordPassing} onChange={(e) => setDraft((d) => ({ ...d, deceased: e.target.checked, deathDate: e.target.checked ? d.deathDate : undefined }))} />
+                    <input type="checkbox" checked={isDeceased(draft)} onChange={(e) => setDraft((d) => ({ ...d, deceased: e.target.checked, deathDate: e.target.checked ? d.deathDate : undefined }))} />
                     <span>{t(lang, 'passedAway')}</span>
                   </label>
-                  {!mayRecordPassing && <p className="hint">{fill(lang, 'canRecordPassing', { name: person.given || t(lang, 'thisPerson') })}</p>}
                   {isDeceased(draft) && (
                     <DateField
                       label={t(lang, 'dateOfPassing')}

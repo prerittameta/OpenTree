@@ -246,7 +246,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 188px;
+  max-width: 240px;
   margin: 0;
   padding: 6px 12px 6px 8px;
   border: 1px solid var(--rule);
@@ -257,6 +257,16 @@ button {
   font-size: 0.875rem;
   line-height: 1.25;
   text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.fold-pill span,
+.fold-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .fold-pill .icon {

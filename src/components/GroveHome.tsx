@@ -38,6 +38,7 @@ import { addressPath } from '../lib/address';
 import { LangSwitch } from './LangSwitch';
 import { BrandMark, Icon } from './Icon';
 import { Link } from './Link';
+import { EnterCode } from './Gate';
 import { useAction } from './useAction';
 
 interface Props {
@@ -116,6 +117,7 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
   const [more, setMore] = useState(false);
   const earlier = useAction('load');
   const [menu, setMenu] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [desk, setDesk] = useState<Desk | null>(null);
   const [deskError, setDeskError] = useState('');
   const answer = useAction('answer');
@@ -242,6 +244,15 @@ export function GroveHome({ backend: store, account, data, theme, onTheme, onSig
         <p className="grove-eyebrow">{t(lang, 'livingGroves')}</p>
         <h1>{treesHeading(cards.length, lang)}</h1>
         <p className="grove-lede">{t(lang, 'groveLede')}</p>
+        <button type="button" className="button" aria-expanded={joining} onClick={() => setJoining((open) => !open)}>
+          {t(lang, 'joinFamilyWithCode')}
+        </button>
+        {joining && (
+          <div className="grove-join">
+            <p className="hint">{t(lang, 'joinKeepsTrees')}</p>
+            <EnterCode store={store} google={account.google} onJoined={() => void onReload()} onWaiting={() => void reloadDesk()} />
+          </div>
+        )}
         <div className="grove-last" role="status" aria-live="polite">
           <p className="grove-last-heading">{changes || changesError ? last.heading : t(lang, 'lastChange')}</p>
           <p className="grove-last-text">{changesError ? changesError : changes ? last.text : t(lang, 'reading')}</p>

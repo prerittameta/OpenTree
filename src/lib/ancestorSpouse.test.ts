@@ -49,7 +49,7 @@ describe("an ancestor's spouse who is not your ancestor", () => {
     expect(label('mumsdadswife')).toBe('नानी');
     expect(label('dadsmumshusband')).toBe('दादा');
     expect(label('greatswife')).toBe('परदादी');
-    expect(label('dadsdadswife', 'en')).toBe('Dadi (paternal grandmother)');
+    expect(label('dadsdadswife', 'en')).toBe('Dadi');
     expect(label('dadsdadsspouse')).toBe('दादा / दादी');
   });
 

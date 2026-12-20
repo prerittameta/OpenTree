@@ -234,7 +234,7 @@ export function kinshipFrom(g: Graph, from: string): Map<string, Kinship> {
   return out;
 }
 
-/** The relation in the language on screen: "भाभी" or "Bhabhi (cousin’s wife)", never both. */
+/** The relation in the language on screen: "भाभी" or "Bhabhi", never both. */
 export function shortLabel(k: Kinship | null | undefined, lang: Lang): string {
   if (!k) return '';
   if (k.steps.length === 0) return lang === 'hi' ? 'आप' : 'You';
@@ -251,9 +251,9 @@ export function stepWord(step: KinStep, lang: Lang): string {
   return `${word.feminine ? (elder ? 'बड़ी' : 'छोटी') : elder ? 'बड़े' : 'छोटे'} ${word.hi}`;
 }
 
-/** The Indian word in roman letters with a short gloss, such as "Tau (father’s elder brother)". */
+/** The Indian word in roman letters, such as "Tau", with no gloss. */
 export function englishWord(k: Kinship | null | undefined): string {
   if (!k || !k.named) return '';
   if (!k.roman) return k.en.charAt(0).toUpperCase() + k.en.slice(1);
-  return `${k.roman} (${k.en.charAt(0).toLowerCase() + k.en.slice(1)})`;
+  return k.roman;
 }

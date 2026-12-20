@@ -91,9 +91,10 @@ describe('kinship names', () => {
     expect(roman(from, to)).toBe(expected);
   });
 
-  it('spells out a relation that has no name of its own', () => {
+  it('spells out the chain beside a name that is a second cousin', () => {
     const k = kinshipBetween(g, 'kabir', 'reyansh')!;
-    expect(k.named).toBe(false);
+    expect(k.named).toBe(true);
+    expect(k.hi).toBe('दूर के भाई');
     expect(k.descEn).toBe("father’s mother’s elder brother’s son’s son");
     expect(k.descHi).toBe('पिता की माँ के बड़े भाई के बेटे का बेटा');
   });
@@ -103,19 +104,22 @@ describe('kinship names', () => {
     expect(kinshipBetween(g, 'arjun', 'kamla')!.descHi).toBe('पिता के बड़े भाई की पत्नी');
   });
 
-  it('gives the English word beside a named relation, and none for a spelled-out one', () => {
-    expect(englishWord(kinshipBetween(g, 'mahesh', 'arjun'))).toBe('Nephew');
-    expect(englishWord(kinshipBetween(g, 'arjun', 'kamla'))).toBe('Aunt');
-    expect(englishWord(kinshipBetween(g, 'harishankar', 'ramprasad'))).toBe('Child’s father-in-law');
-    expect(englishWord(kinshipBetween(g, 'kabir', 'reyansh'))).toBe('');
+  it('gives the Indian word in roman letters with a short gloss', () => {
+    expect(englishWord(kinshipBetween(g, 'mahesh', 'arjun'))).toBe('Bhatija (brother’s son)');
+    expect(englishWord(kinshipBetween(g, 'arjun', 'kamla'))).toBe('Tai (father’s elder brother’s wife)');
+    expect(englishWord(kinshipBetween(g, 'arjun', 'mahesh'))).toBe('Tau (father’s elder brother)');
+    expect(englishWord(kinshipBetween(g, 'arjun', 'sudha'))).toBe('Bua (father’s sister)');
+    expect(englishWord(kinshipBetween(g, 'arjun', 'prakash'))).toBe('Mama (mother’s brother)');
+    expect(englishWord(kinshipBetween(g, 'harishankar', 'ramprasad'))).toBe('Samdhi (child’s father-in-law)');
+    expect(englishWord(kinshipBetween(g, 'arjun', 'arjun'))).toBe('');
   });
 
   it('writes the relation as one line, name then English word', () => {
     expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'hi')).toBe('भाभी');
-    expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'en')).toBe('Cousin’s wife');
+    expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'en')).toBe('Bhabhi (cousin’s wife)');
     expect(shortLabel(kinshipBetween(g, 'arjun', 'arjun'), 'hi')).toBe('आप');
-    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'hi')).toBe('रिश्तेदार');
-    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'en')).toBe('Relative');
+    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'hi')).toBe('दूर के भाई');
+    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'en')).toBe('Door ke Bhai (second cousin)');
   });
 
   it('reaches everyone in the sample from one person', () => {

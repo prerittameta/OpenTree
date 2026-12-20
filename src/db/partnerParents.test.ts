@@ -60,7 +60,7 @@ describe('adding a partner who is also a parent', () => {
         expect(await parentsOf(q, mohan)).toEqual(['k_raj', wife].sort());
         expect((await q('select 1 from unions where $1 in (partner_a, partner_b) and $2 in (partner_a, partner_b)', [wife, db.person('k_raj')])).length).toBe(1);
       });
-      expect(await labelFor(pota, wife, 1)).toEqual({ hi: 'दादी', en: 'Dadi (paternal grandmother)' });
+      expect(await labelFor(pota, wife, 1)).toEqual({ hi: 'दादी', en: 'Dadi' });
     });
   });
 
@@ -80,7 +80,7 @@ describe('adding a partner who is also a parent', () => {
         expect(await parentsOf(q, mohan)).toEqual(['k_raj']);
         expect(other).not.toBe(wife);
       });
-      expect(await labelFor(pota, wife, 2)).toEqual({ hi: 'दादी', en: 'Dadi (paternal grandmother)' });
+      expect(await labelFor(pota, wife, 2)).toEqual({ hi: 'दादी', en: 'Dadi' });
     });
   });
 

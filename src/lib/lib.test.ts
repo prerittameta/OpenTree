@@ -79,13 +79,13 @@ describe('kinship names', () => {
     ['priya', 'rohit', 'Sautela Bhai'],
     ['mahesh', 'arjun', 'Bhatija'],
     ['prakash', 'aditi', 'Bhanji'],
-    ['aarav', 'arjun', 'Tau / Chacha'],
+    ['aarav', 'arjun', 'Chacha'],
     ['megha', 'arjun', 'Jeth / Devar'],
     ['pooja', 'aditi', 'Nanad'],
     ['amit', 'arjun', 'Saala'],
     ['amit', 'priya', 'Saali'],
     ['kabir', 'neha', 'Bua'],
-    ['kabir', 'vikram', 'Tau / Chacha'],
+    ['kabir', 'vikram', 'Chacha'],
     ['reyansh', 'aditi', 'Bua'],
   ])('%s → %s is %s', (from, to, expected) => {
     expect(roman(from, to)).toBe(expected);
@@ -104,22 +104,22 @@ describe('kinship names', () => {
     expect(kinshipBetween(g, 'arjun', 'kamla')!.descHi).toBe('पिता के बड़े भाई की पत्नी');
   });
 
-  it('gives the Indian word in roman letters with a short gloss', () => {
-    expect(englishWord(kinshipBetween(g, 'mahesh', 'arjun'))).toBe('Bhatija (brother’s son)');
-    expect(englishWord(kinshipBetween(g, 'arjun', 'kamla'))).toBe('Tai (father’s elder brother’s wife)');
-    expect(englishWord(kinshipBetween(g, 'arjun', 'mahesh'))).toBe('Tau (father’s elder brother)');
-    expect(englishWord(kinshipBetween(g, 'arjun', 'sudha'))).toBe('Bua (father’s sister)');
-    expect(englishWord(kinshipBetween(g, 'arjun', 'prakash'))).toBe('Mama (mother’s brother)');
-    expect(englishWord(kinshipBetween(g, 'harishankar', 'ramprasad'))).toBe('Samdhi (child’s father-in-law)');
+  it('gives the Indian word in roman letters alone', () => {
+    expect(englishWord(kinshipBetween(g, 'mahesh', 'arjun'))).toBe('Bhatija');
+    expect(englishWord(kinshipBetween(g, 'arjun', 'kamla'))).toBe('Tai');
+    expect(englishWord(kinshipBetween(g, 'arjun', 'mahesh'))).toBe('Tau');
+    expect(englishWord(kinshipBetween(g, 'arjun', 'sudha'))).toBe('Bua');
+    expect(englishWord(kinshipBetween(g, 'arjun', 'prakash'))).toBe('Mama');
+    expect(englishWord(kinshipBetween(g, 'harishankar', 'ramprasad'))).toBe('Samdhi');
     expect(englishWord(kinshipBetween(g, 'arjun', 'arjun'))).toBe('');
   });
 
-  it('writes the relation as one line, name then English word', () => {
+  it('writes the relation as one line, the Indian word alone', () => {
     expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'hi')).toBe('भाभी');
-    expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'en')).toBe('Bhabhi (cousin’s wife)');
+    expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'en')).toBe('Bhabhi');
     expect(shortLabel(kinshipBetween(g, 'arjun', 'arjun'), 'hi')).toBe('आप');
     expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'hi')).toBe('दूर के भाई');
-    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'en')).toBe('Door ke Bhai (second cousin)');
+    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'en')).toBe('Door ke Bhai');
   });
 
   it('reaches everyone in the sample from one person', () => {

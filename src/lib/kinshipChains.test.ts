@@ -44,12 +44,15 @@ couple('dadiSis', 'dadiSisHusband');
 add('dad', 'm', ['dada', 'dadi'], '1960');
 add('dadBrElder', 'm', ['dada', 'dadi'], '1955');
 add('dadBrYoung', 'm', ['dada', 'dadi'], '1965');
+add('dadBrUnknown', 'm', ['dada', 'dadi']);
 add('dadSis', 'f', ['dada', 'dadi'], '1962');
 add('dadBrElderWife', 'f');
 add('dadBrYoungWife', 'f');
+add('dadBrUnknownWife', 'f');
 add('dadSisHusband', 'm');
 couple('dadBrElder', 'dadBrElderWife');
 couple('dadBrYoung', 'dadBrYoungWife');
+couple('dadBrUnknown', 'dadBrUnknownWife');
 couple('dadSis', 'dadSisHusband');
 
 // The viewer's mother's side.
@@ -57,12 +60,15 @@ add('nanaF', 'm');
 add('nana', 'm', ['nanaF'], '1930');
 add('nanaBrElder', 'm', ['nanaF'], '1925');
 add('nanaBrYoung', 'm', ['nanaF'], '1935');
+add('nanaBrUnknown', 'm', ['nanaF']);
 add('nanaSis', 'f', ['nanaF'], '1932');
 add('nanaBrElderWife', 'f');
 add('nanaBrYoungWife', 'f');
+add('nanaBrUnknownWife', 'f');
 add('nanaSisHusband', 'm');
 couple('nanaBrElder', 'nanaBrElderWife');
 couple('nanaBrYoung', 'nanaBrYoungWife');
+couple('nanaBrUnknown', 'nanaBrUnknownWife');
 couple('nanaSis', 'nanaSisHusband');
 
 add('naniF', 'm');
@@ -75,12 +81,18 @@ couple('nana', 'nani');
 couple('naniBro', 'naniBroWife');
 couple('naniSis', 'naniSisHusband');
 
-add('mum', 'f', ['nana', 'nani']);
+add('mum', 'f', ['nana', 'nani'], '1962');
 add('mumBro', 'm', ['nana', 'nani']);
 add('mumBroWife', 'f');
+add('mumBroElder', 'm', ['nana', 'nani'], '1958');
+add('mumBroElderWife', 'f');
+add('mumBroYoung', 'm', ['nana', 'nani'], '1966');
+add('mumBroYoungWife', 'f');
 add('mumSis', 'f', ['nana', 'nani']);
 add('mumSisHusband', 'm');
 couple('mumBro', 'mumBroWife');
+couple('mumBroElder', 'mumBroElderWife');
+couple('mumBroYoung', 'mumBroYoungWife');
 couple('mumSis', 'mumSisHusband');
 couple('dad', 'mum');
 
@@ -98,6 +110,19 @@ couple('elderBro', 'elderBroWife');
 couple('youngBro', 'youngBroWife');
 couple('elderSis', 'elderSisHusband');
 couple('youngSis', 'youngSisHusband');
+
+// Their cousins on the mother's side, and nephews and nieces on both sides.
+add('mumBroSon', 'm', ['mumBro', 'mumBroWife']);
+add('mumBroDau', 'f', ['mumBro', 'mumBroWife']);
+add('mumBroElderSon', 'm', ['mumBroElder', 'mumBroElderWife']);
+add('mumBroElderDau', 'f', ['mumBroElder', 'mumBroElderWife']);
+add('mumBroYoungSon', 'm', ['mumBroYoung', 'mumBroYoungWife']);
+add('mumBroYoungDau', 'f', ['mumBroYoung', 'mumBroYoungWife']);
+add('mumSisSon', 'm', ['mumSis', 'mumSisHusband']);
+add('elderBroSon', 'm', ['elderBro', 'elderBroWife']);
+add('youngBroDau', 'f', ['youngBro', 'youngBroWife']);
+add('elderSisSon', 'm', ['elderSis', 'elderSisHusband']);
+add('youngSisDau', 'f', ['youngSis', 'youngSisHusband']);
 
 // Second cousins, through a grandparent's brother or sister.
 add('dbeSon', 'm', ['dadaBrElder']);
@@ -171,81 +196,111 @@ const g = buildGraph(tree);
 
 const kin = (from: string, to: string) => kinshipBetween(g, from, to)!;
 
-// [viewer, relative, Hindi, roman, English line]
-const CHAINS: [string, string, string, string, string][] = [
+// [viewer, relative, Hindi, roman]. English mode shows the roman word alone.
+const CHAINS: [string, string, string, string][] = [
   // Grandparents' brothers and sisters, and their husbands and wives
-  ['me', 'dadaBrElder', 'बड़े दादा', 'Bade Dada', 'Bade Dada (father’s father’s elder brother)'],
-  ['me', 'dadaBrYoung', 'छोटे दादा', 'Chhote Dada', 'Chhote Dada (father’s father’s younger brother)'],
-  ['me', 'dadaBrUnknown', 'दादा के भाई', 'Dada ke Bhai', 'Dada ke Bhai (father’s father’s brother)'],
-  ['me', 'dadaBrElderWife', 'बड़ी दादी', 'Badi Dadi', 'Badi Dadi (father’s father’s elder brother’s wife)'],
-  ['me', 'dadaBrYoungWife', 'छोटी दादी', 'Chhoti Dadi', 'Chhoti Dadi (father’s father’s younger brother’s wife)'],
-  ['me', 'dadaSis', 'बुआ दादी', 'Bua Dadi', 'Bua Dadi (father’s father’s sister)'],
-  ['me', 'dadaSisHusband', 'फूफा दादा', 'Phupha Dada', 'Phupha Dada (father’s father’s sister’s husband)'],
-  ['me', 'dadiBro', 'दादी के भाई', 'Dadi ke Bhai', 'Dadi ke Bhai (father’s mother’s brother)'],
-  ['me', 'dadiBroWife', 'दादी के भाई की पत्नी', 'Dadi ke Bhai ki Patni', 'Dadi ke Bhai ki Patni (father’s mother’s brother’s wife)'],
-  ['me', 'dadiSis', 'दादी की बहन', 'Dadi ki Behen', 'Dadi ki Behen (father’s mother’s sister)'],
-  ['me', 'dadiSisHusband', 'दादी की बहन के पति', 'Dadi ki Behen ke Pati', 'Dadi ki Behen ke Pati (father’s mother’s sister’s husband)'],
-  ['me', 'nanaBrElder', 'बड़े नाना', 'Bade Nana', 'Bade Nana (mother’s father’s elder brother)'],
-  ['me', 'nanaBrYoung', 'छोटे नाना', 'Chhote Nana', 'Chhote Nana (mother’s father’s younger brother)'],
-  ['me', 'nanaBrElderWife', 'बड़ी नानी', 'Badi Nani', 'Badi Nani (mother’s father’s elder brother’s wife)'],
-  ['me', 'nanaBrYoungWife', 'छोटी नानी', 'Chhoti Nani', 'Chhoti Nani (mother’s father’s younger brother’s wife)'],
-  ['me', 'nanaSis', 'नाना की बहन', 'Nana ki Behen', 'Nana ki Behen (mother’s father’s sister)'],
-  ['me', 'nanaSisHusband', 'नाना की बहन के पति', 'Nana ki Behen ke Pati', 'Nana ki Behen ke Pati (mother’s father’s sister’s husband)'],
-  ['me', 'naniBro', 'नानी के भाई', 'Nani ke Bhai', 'Nani ke Bhai (mother’s mother’s brother)'],
-  ['me', 'naniBroWife', 'नानी के भाई की पत्नी', 'Nani ke Bhai ki Patni', 'Nani ke Bhai ki Patni (mother’s mother’s brother’s wife)'],
-  ['me', 'naniSis', 'नानी की बहन', 'Nani ki Behen', 'Nani ki Behen (mother’s mother’s sister)'],
-  ['me', 'naniSisHusband', 'नानी की बहन के पति', 'Nani ki Behen ke Pati', 'Nani ki Behen ke Pati (mother’s mother’s sister’s husband)'],
+  ['me', 'dadaBrElder', 'बड़े दादा', 'Bade Dada'],
+  ['me', 'dadaBrYoung', 'छोटे दादा', 'Chhote Dada'],
+  ['me', 'dadaBrUnknown', 'दादा के भाई', 'Dada ke Bhai'],
+  ['me', 'dadaBrElderWife', 'बड़ी दादी', 'Badi Dadi'],
+  ['me', 'dadaBrYoungWife', 'छोटी दादी', 'Chhoti Dadi'],
+  ['me', 'dadaSis', 'बुआ दादी', 'Bua Dadi'],
+  ['me', 'dadaSisHusband', 'फूफा दादा', 'Phupha Dada'],
+  ['me', 'dadiBro', 'दादी के भाई', 'Dadi ke Bhai'],
+  ['me', 'dadiBroWife', 'दादी के भाई की पत्नी', 'Dadi ke Bhai ki Patni'],
+  ['me', 'dadiSis', 'दादी की बहन', 'Dadi ki Behen'],
+  ['me', 'dadiSisHusband', 'दादी की बहन के पति', 'Dadi ki Behen ke Pati'],
+  ['me', 'nanaBrElder', 'बड़े नाना', 'Bade Nana'],
+  ['me', 'nanaBrYoung', 'छोटे नाना', 'Chhote Nana'],
+  ['me', 'nanaBrElderWife', 'बड़ी नानी', 'Badi Nani'],
+  ['me', 'nanaBrYoungWife', 'छोटी नानी', 'Chhoti Nani'],
+  ['me', 'nanaSis', 'नाना की बहन', 'Nana ki Behen'],
+  ['me', 'nanaSisHusband', 'नाना की बहन के पति', 'Nana ki Behen ke Pati'],
+  ['me', 'naniBro', 'नानी के भाई', 'Nani ke Bhai'],
+  ['me', 'naniBroWife', 'नानी के भाई की पत्नी', 'Nani ke Bhai ki Patni'],
+  ['me', 'naniSis', 'नानी की बहन', 'Nani ki Behen'],
+  ['me', 'naniSisHusband', 'नानी की बहन के पति', 'Nani ki Behen ke Pati'],
+
+  // Father's brothers are told apart by birth year, and read Chacha when it is not known
+  ['me', 'dadBrYoung', 'चाचा', 'Chacha'],
+  ['me', 'dadBrUnknown', 'चाचा', 'Chacha'],
+  ['me', 'dadBrElderWife', 'ताई', 'Tai'],
+  ['me', 'dadBrYoungWife', 'चाची', 'Chachi'],
+  ['me', 'dadBrUnknownWife', 'चाची', 'Chachi'],
+
+  // Mother's father's brother is Nana and his wife Nani; बड़े/छोटे only when the years say so
+  ['me', 'nanaBrUnknown', 'नाना', 'Nana'],
+  ['me', 'nanaBrUnknownWife', 'नानी', 'Nani'],
+
+  // Mother's brother, his wife and his children, on the mama side
+  ['me', 'mumBro', 'मामा', 'Mama'],
+  ['me', 'mumBroWife', 'मामी', 'Mami'],
+  ['me', 'mumBroElderWife', 'मामी', 'Mami'],
+  ['me', 'mumBroYoungWife', 'मामी', 'Mami'],
+  ['me', 'mumBroSon', 'ममेरा भाई', 'Mamera Bhai'],
+  ['me', 'mumBroDau', 'ममेरी बहन', 'Mameri Behen'],
+  ['me', 'mumSisSon', 'मौसेरा भाई', 'Mausera Bhai'],
+  ['me', 'mumBroElderSon', 'ममेरा भाई', 'Mamera Bhai'],
+  ['me', 'mumBroElderDau', 'ममेरी बहन', 'Mameri Behen'],
+  ['me', 'mumBroYoungSon', 'ममेरा भाई', 'Mamera Bhai'],
+  ['me', 'mumBroYoungDau', 'ममेरी बहन', 'Mameri Behen'],
+
+  // Brothers' and sisters' children
+  ['me', 'elderBroSon', 'भतीजा', 'Bhatija'],
+  ['me', 'youngBroDau', 'भतीजी', 'Bhatiji'],
+  ['me', 'elderSisSon', 'भांजा', 'Bhanja'],
+  ['me', 'youngSisDau', 'भांजी', 'Bhanji'],
 
   // Second cousins
-  ['me', 'dbeSonSon', 'दूर के भाई', 'Door ke Bhai', 'Door ke Bhai (second cousin)'],
-  ['me', 'dbeSonDau', 'दूर की बहन', 'Door ki Behen', 'Door ki Behen (second cousin)'],
-  ['me', 'dsDauSon', 'दूर के भाई', 'Door ke Bhai', 'Door ke Bhai (second cousin)'],
-  ['me', 'naniSisDauDau', 'दूर की बहन', 'Door ki Behen', 'Door ki Behen (second cousin)'],
+  ['me', 'dbeSonSon', 'दूर के भाई', 'Door ke Bhai'],
+  ['me', 'dbeSonDau', 'दूर की बहन', 'Door ki Behen'],
+  ['me', 'dsDauSon', 'दूर के भाई', 'Door ke Bhai'],
+  ['me', 'naniSisDauDau', 'दूर की बहन', 'Door ki Behen'],
 
   // A husband's parents' brothers and sisters, seen by the wife
-  ['wife', 'dadBrElder', 'ताऊ ससुर', 'Tau Sasur', 'Tau Sasur (husband’s father’s elder brother)'],
-  ['wife', 'dadBrYoung', 'चाचा ससुर', 'Chacha Sasur', 'Chacha Sasur (husband’s father’s younger brother)'],
-  ['wife', 'dadBrElderWife', 'ताई सास', 'Tai Saas', 'Tai Saas (husband’s father’s elder brother’s wife)'],
-  ['wife', 'dadBrYoungWife', 'चाची सास', 'Chachi Saas', 'Chachi Saas (husband’s father’s younger brother’s wife)'],
-  ['wife', 'dadSis', 'बुआ सास', 'Bua Saas', 'Bua Saas (husband’s father’s sister)'],
-  ['wife', 'dadSisHusband', 'फूफा ससुर', 'Phupha Sasur', 'Phupha Sasur (husband’s father’s sister’s husband)'],
-  ['wife', 'mumBro', 'मामा ससुर', 'Mama Sasur', 'Mama Sasur (husband’s mother’s brother)'],
-  ['wife', 'mumBroWife', 'मामी सास', 'Mami Saas', 'Mami Saas (husband’s mother’s brother’s wife)'],
-  ['wife', 'mumSis', 'मौसी सास', 'Mausi Saas', 'Mausi Saas (husband’s mother’s sister)'],
-  ['wife', 'mumSisHusband', 'मौसा ससुर', 'Mausa Sasur', 'Mausa Sasur (husband’s mother’s sister’s husband)'],
+  ['wife', 'dadBrElder', 'ताऊ ससुर', 'Tau Sasur'],
+  ['wife', 'dadBrYoung', 'चाचा ससुर', 'Chacha Sasur'],
+  ['wife', 'dadBrElderWife', 'ताई सास', 'Tai Saas'],
+  ['wife', 'dadBrYoungWife', 'चाची सास', 'Chachi Saas'],
+  ['wife', 'dadSis', 'बुआ सास', 'Bua Saas'],
+  ['wife', 'dadSisHusband', 'फूफा ससुर', 'Phupha Sasur'],
+  ['wife', 'mumBro', 'मामा ससुर', 'Mama Sasur'],
+  ['wife', 'mumBroWife', 'मामी सास', 'Mami Saas'],
+  ['wife', 'mumSis', 'मौसी सास', 'Mausi Saas'],
+  ['wife', 'mumSisHusband', 'मौसा ससुर', 'Mausa Sasur'],
 
   // A wife's parents' brothers and sisters, seen by the husband
-  ['me', 'wfBrElder', 'ताऊ ससुर', 'Tau Sasur', 'Tau Sasur (wife’s father’s elder brother)'],
-  ['me', 'wfBrYoungWife', 'चाची सास', 'Chachi Saas', 'Chachi Saas (wife’s father’s younger brother’s wife)'],
-  ['me', 'wfSis', 'बुआ सास', 'Bua Saas', 'Bua Saas (wife’s father’s sister)'],
-  ['me', 'wmBro', 'मामा ससुर', 'Mama Sasur', 'Mama Sasur (wife’s mother’s brother)'],
-  ['me', 'wmSis', 'मौसी सास', 'Mausi Saas', 'Mausi Saas (wife’s mother’s sister)'],
-  ['me', 'wmSisHusband', 'मौसा ससुर', 'Mausa Sasur', 'Mausa Sasur (wife’s mother’s sister’s husband)'],
+  ['me', 'wfBrElder', 'ताऊ ससुर', 'Tau Sasur'],
+  ['me', 'wfBrYoungWife', 'चाची सास', 'Chachi Saas'],
+  ['me', 'wfSis', 'बुआ सास', 'Bua Saas'],
+  ['me', 'wmBro', 'मामा ससुर', 'Mama Sasur'],
+  ['me', 'wmSis', 'मौसी सास', 'Mausi Saas'],
+  ['me', 'wmSisHusband', 'मौसा ससुर', 'Mausa Sasur'],
 
   // The brothers and sisters of a son's wife or a daughter's husband
-  ['me', 'sonWifeBro', 'बहू का भाई', 'Bahu ka Bhai', 'Bahu ka Bhai (son’s wife’s brother)'],
-  ['me', 'sonWifeSis', 'बहू की बहन', 'Bahu ki Behen', 'Bahu ki Behen (son’s wife’s sister)'],
-  ['me', 'dhBro', 'दामाद का भाई', 'Damaad ka Bhai', 'Damaad ka Bhai (daughter’s husband’s brother)'],
-  ['me', 'dhSis', 'दामाद की बहन', 'Damaad ki Behen', 'Damaad ki Behen (daughter’s husband’s sister)'],
+  ['me', 'sonWifeBro', 'बहू का भाई', 'Bahu ka Bhai'],
+  ['me', 'sonWifeSis', 'बहू की बहन', 'Bahu ki Behen'],
+  ['me', 'dhBro', 'दामाद का भाई', 'Damaad ka Bhai'],
+  ['me', 'dhSis', 'दामाद की बहन', 'Damaad ki Behen'],
 
   // A grandchild's husband or wife
-  ['me', 'grandSonWife', 'पोता बहू', 'Pota Bahu', 'Pota Bahu (son’s son’s wife)'],
-  ['me', 'grandDauHusband', 'पोती दामाद', 'Poti Damaad', 'Poti Damaad (son’s daughter’s husband)'],
-  ['me', 'dGrandSonWife', 'नाती बहू', 'Naati Bahu', 'Naati Bahu (daughter’s son’s wife)'],
-  ['me', 'dGrandDauHusband', 'नातिन दामाद', 'Naatin Damaad', 'Naatin Damaad (daughter’s daughter’s husband)'],
+  ['me', 'grandSonWife', 'पोता बहू', 'Pota Bahu'],
+  ['me', 'grandDauHusband', 'पोती दामाद', 'Poti Damaad'],
+  ['me', 'dGrandSonWife', 'नाती बहू', 'Naati Bahu'],
+  ['me', 'dGrandDauHusband', 'नातिन दामाद', 'Naatin Damaad'],
 
   // One regional choice: जीजा for any sister's husband, भाभी for any brother's wife
-  ['me', 'elderSisHusband', 'जीजा', 'Jija', 'Jija (sister’s husband)'],
-  ['me', 'youngSisHusband', 'जीजा', 'Jija', 'Jija (sister’s husband)'],
-  ['me', 'elderBroWife', 'भाभी', 'Bhabhi', 'Bhabhi (brother’s wife)'],
-  ['me', 'youngBroWife', 'भाभी', 'Bhabhi', 'Bhabhi (brother’s wife)'],
+  ['me', 'elderSisHusband', 'जीजा', 'Jija'],
+  ['me', 'youngSisHusband', 'जीजा', 'Jija'],
+  ['me', 'elderBroWife', 'भाभी', 'Bhabhi'],
+  ['me', 'youngBroWife', 'भाभी', 'Bhabhi'],
 
-  // Names that already existed now read with the Indian word first in English
-  ['me', 'dadBrElder', 'ताऊ', 'Tau', 'Tau (father’s elder brother)'],
-  ['me', 'dadSis', 'बुआ', 'Bua', 'Bua (father’s sister)'],
-  ['me', 'mumBro', 'मामा', 'Mama', 'Mama (mother’s brother)'],
-  ['me', 'mumSisHusband', 'मौसा', 'Mausa', 'Mausa (mother’s sister’s husband)'],
-  ['me', 'dada', 'दादा', 'Dada', 'Dada (paternal grandfather)'],
+  // Names that already existed
+  ['me', 'dadBrElder', 'ताऊ', 'Tau'],
+  ['me', 'dadSis', 'बुआ', 'Bua'],
+  ['me', 'mumBro', 'मामा', 'Mama'],
+  ['me', 'mumSisHusband', 'मौसा', 'Mausa'],
+  ['me', 'dada', 'दादा', 'Dada'],
 ];
 
 describe('relation names for the longer chains', () => {
@@ -271,16 +326,20 @@ describe('relation names for the longer chains', () => {
 });
 
 describe('English mode shows the roman word', () => {
-  it('writes every named relation as the Indian word with a gloss in brackets, on one line', () => {
+  it('writes every named relation as the Indian word alone, with no bracketed gloss', () => {
     let named = 0;
     for (const k of kinshipFrom(g, 'me').values()) {
       if (!k.steps.length || !k.named) continue;
       named++;
       const label = shortLabel(k, 'en');
-      expect(label, k.to).toMatch(/^[A-Z][^()\n]* \([^()\n]+\)$/);
-      expect(label.startsWith(k.roman), k.to).toBe(true);
+      expect(label, k.to).toBe(k.roman);
+      expect(label, k.to).toMatch(/^[A-Z][^()\n]*$/);
     }
     expect(named).toBeGreaterThan(50);
+  });
+
+  it('reads Mausera Bhai, not Mausera Bhai (mother’s sister’s son)', () => {
+    expect(shortLabel(kin('me', 'mumSisSon'), 'en')).toBe('Mausera Bhai');
   });
 
   it('no longer reads as a bare Uncle, Aunt or Cousin', () => {
@@ -309,7 +368,18 @@ describe('the table of terms', () => {
     }
   });
 
-  it('uses जीजा and never बहनोई', () => {
-    expect(Object.values(TERMS).some((t) => t[0] === 'बहनोई' || t[1] === 'Behnoi')).toBe(false);
+  it('uses जीजा and never बहनोई, Behnoi or Jijaji', () => {
+    expect(Object.values(TERMS).some((t) => t[0] === 'बहनोई' || t[1] === 'Behnoi' || t[1] === 'Jijaji')).toBe(false);
+  });
+
+  it('puts a mother’s brother’s children on the mama side, never as Door ke', () => {
+    for (const side of ['M.B', 'M.B+', 'M.B-']) {
+      expect(TERMS[`${side}.D`]?.[1]).toBe('Mameri Behen');
+      expect(TERMS[`${side}.S`]?.[1]).toBe('Mamera Bhai');
+      expect(TERMS[`${side}.W`]?.[1]).toBe('Mami');
+    }
+    for (const id of ['mumBroSon', 'mumBroDau', 'mumBroElderSon', 'mumBroYoungDau']) {
+      expect(kin('me', id).roman).not.toMatch(/^Door/);
+    }
   });
 });

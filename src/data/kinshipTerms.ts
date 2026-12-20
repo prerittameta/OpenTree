@@ -39,16 +39,19 @@ export const TERMS: Record<string, Term> = {
   'F.F.P': ['परदादा / परदादी', 'Pardada / Pardadi', 'paternal great-grandparent'],
   'M.F.P': ['परनाना / परनानी', 'Parnana / Parnani', 'maternal great-grandparent'],
 
-  'F.B': ['ताऊ / चाचा', 'Tau / Chacha', 'father’s brother'],
+  // Tau or Chacha only when the two brothers' birth years say who is elder; otherwise Chacha.
+  'F.B': ['चाचा', 'Chacha', 'father’s brother'],
   'F.B+': ['ताऊ', 'Tau', 'father’s elder brother'],
   'F.B-': ['चाचा', 'Chacha', 'father’s younger brother'],
-  'F.B.W': ['ताई / चाची', 'Tai / Chachi', 'father’s brother’s wife'],
+  'F.B.W': ['चाची', 'Chachi', 'father’s brother’s wife'],
   'F.B+.W': ['ताई', 'Tai', 'father’s elder brother’s wife'],
   'F.B-.W': ['चाची', 'Chachi', 'father’s younger brother’s wife'],
   'F.Z': ['बुआ', 'Bua', 'father’s sister'],
   'F.Z.H': ['फूफा', 'Phupha', 'father’s sister’s husband'],
   'M.B': ['मामा', 'Mama', 'mother’s brother'],
   'M.B.W': ['मामी', 'Mami', 'mother’s brother’s wife'],
+  'M.B+.W': ['मामी', 'Mami', 'mother’s elder brother’s wife'],
+  'M.B-.W': ['मामी', 'Mami', 'mother’s younger brother’s wife'],
   'M.Z': ['मौसी', 'Mausi', 'mother’s sister'],
   'M.Z.H': ['मौसा', 'Mausa', 'mother’s sister’s husband'],
 
@@ -57,7 +60,11 @@ export const TERMS: Record<string, Term> = {
   'F.Z.S': ['फुफेरा भाई', 'Phuphera Bhai', 'father’s sister’s son'],
   'F.Z.D': ['फुफेरी बहन', 'Phupheri Behen', 'father’s sister’s daughter'],
   'M.B.S': ['ममेरा भाई', 'Mamera Bhai', 'mother’s brother’s son'],
+  'M.B+.S': ['ममेरा भाई', 'Mamera Bhai', 'mother’s elder brother’s son'],
+  'M.B-.S': ['ममेरा भाई', 'Mamera Bhai', 'mother’s younger brother’s son'],
   'M.B.D': ['ममेरी बहन', 'Mameri Behen', 'mother’s brother’s daughter'],
+  'M.B+.D': ['ममेरी बहन', 'Mameri Behen', 'mother’s elder brother’s daughter'],
+  'M.B-.D': ['ममेरी बहन', 'Mameri Behen', 'mother’s younger brother’s daughter'],
   'M.Z.S': ['मौसेरा भाई', 'Mausera Bhai', 'mother’s sister’s son'],
   'M.Z.D': ['मौसेरी बहन', 'Mauseri Behen', 'mother’s sister’s daughter'],
 
@@ -137,7 +144,7 @@ for (const side of ['F.B', 'F.Z', 'M.B', 'M.Z']) {
 
 // And a parent's cousin takes the same name as a parent's sibling.
 for (const side of ['F.B', 'F.Z', 'M.B', 'M.Z']) {
-  TERMS[`F.${side}.S`] = ['ताऊ / चाचा', 'Tau / Chacha', 'father’s cousin'];
+  TERMS[`F.${side}.S`] = ['चाचा', 'Chacha', 'father’s cousin'];
   TERMS[`F.${side}.D`] = ['बुआ', 'Bua', 'father’s cousin'];
   TERMS[`M.${side}.S`] = ['मामा', 'Mama', 'mother’s cousin'];
   TERMS[`M.${side}.D`] = ['मौसी', 'Mausi', 'mother’s cousin'];
@@ -181,6 +188,9 @@ add({
   'F.F.B-.W': ['छोटी दादी', 'Chhoti Dadi', 'father’s father’s younger brother’s wife'],
   'F.F.Z': ['बुआ दादी', 'Bua Dadi', 'father’s father’s sister'],
   'F.F.Z.H': ['फूफा दादा', 'Phupha Dada', 'father’s father’s sister’s husband'],
+  // Nana's brother is Nana, and his wife Nani, unless the birth years tell elder from younger.
+  'M.F.B': ['नाना', 'Nana', 'mother’s father’s brother'],
+  'M.F.B.W': ['नानी', 'Nani', 'mother’s father’s brother’s wife'],
   'M.F.B+': ['बड़े नाना', 'Bade Nana', 'mother’s father’s elder brother'],
   'M.F.B-': ['छोटे नाना', 'Chhote Nana', 'mother’s father’s younger brother'],
   'M.F.B+.W': ['बड़ी नानी', 'Badi Nani', 'mother’s father’s elder brother’s wife'],
@@ -202,10 +212,10 @@ for (const [spouse, whose] of [['H', 'husband’s'], ['W', 'wife’s']]) {
   add({
     [`${spouse}.F.B+`]: ['ताऊ ससुर', 'Tau Sasur', `${whose} father’s elder brother`],
     [`${spouse}.F.B-`]: ['चाचा ससुर', 'Chacha Sasur', `${whose} father’s younger brother`],
-    [`${spouse}.F.B`]: ['ताऊ / चाचा ससुर', 'Tau / Chacha Sasur', `${whose} father’s brother`],
+    [`${spouse}.F.B`]: ['चाचा ससुर', 'Chacha Sasur', `${whose} father’s brother`],
     [`${spouse}.F.B+.W`]: ['ताई सास', 'Tai Saas', `${whose} father’s elder brother’s wife`],
     [`${spouse}.F.B-.W`]: ['चाची सास', 'Chachi Saas', `${whose} father’s younger brother’s wife`],
-    [`${spouse}.F.B.W`]: ['ताई / चाची सास', 'Tai / Chachi Saas', `${whose} father’s brother’s wife`],
+    [`${spouse}.F.B.W`]: ['चाची सास', 'Chachi Saas', `${whose} father’s brother’s wife`],
     [`${spouse}.F.Z`]: ['बुआ सास', 'Bua Saas', `${whose} father’s sister`],
     [`${spouse}.F.Z.H`]: ['फूफा ससुर', 'Phupha Sasur', `${whose} father’s sister’s husband`],
     [`${spouse}.M.B`]: ['मामा ससुर', 'Mama Sasur', `${whose} mother’s brother`],

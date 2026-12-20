@@ -33,14 +33,14 @@ describe('kinship names', () => {
     ['arjun', 'dinesh', 'Chacha'],
     ['arjun', 'rashmi', 'Chachi'],
     ['arjun', 'sudha', 'Bua'],
-    ['arjun', 'vinod', 'Phupha'],
+    ['arjun', 'vinod', 'Fufa'],
     ['arjun', 'prakash', 'Mama'],
     ['arjun', 'sunita', 'Mami'],
     ['arjun', 'lata', 'Mausi'],
     ['arjun', 'rakesh', 'Mausa'],
     ['arjun', 'rajesh', 'Chachera Bhai'],
     ['arjun', 'neha', 'Chacheri Behen'],
-    ['arjun', 'ankit', 'Phuphera Bhai'],
+    ['arjun', 'ankit', 'Fufera Bhai'],
     ['arjun', 'vikram', 'Mamera Bhai'],
     ['arjun', 'isha', 'Mauseri Behen'],
     ['arjun', 'pooja', 'Bhabhi'],
@@ -85,16 +85,17 @@ describe('kinship names', () => {
     ['amit', 'arjun', 'Saala'],
     ['amit', 'priya', 'Saali'],
     ['kabir', 'neha', 'Bua'],
-    ['kabir', 'vikram', 'Chacha'],
+    ['kabir', 'vikram', 'Tau'],
+    ['kabir', 'reyansh', 'Chachera Bhai'],
     ['reyansh', 'aditi', 'Bua'],
   ])('%s → %s is %s', (from, to, expected) => {
     expect(roman(from, to)).toBe(expected);
   });
 
-  it('spells out the chain beside a name that is a second cousin', () => {
+  it('names a second cousin by side, with the chain spelled out beside it', () => {
     const k = kinshipBetween(g, 'kabir', 'reyansh')!;
     expect(k.named).toBe(true);
-    expect(k.hi).toBe('दूर के भाई');
+    expect(k.hi).toBe('चचेरा भाई');
     expect(k.descEn).toBe("father’s mother’s elder brother’s son’s son");
     expect(k.descHi).toBe('पिता की माँ के बड़े भाई के बेटे का बेटा');
   });
@@ -118,8 +119,8 @@ describe('kinship names', () => {
     expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'hi')).toBe('भाभी');
     expect(shortLabel(kinshipBetween(g, 'arjun', 'megha'), 'en')).toBe('Bhabhi');
     expect(shortLabel(kinshipBetween(g, 'arjun', 'arjun'), 'hi')).toBe('आप');
-    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'hi')).toBe('दूर के भाई');
-    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'en')).toBe('Door ke Bhai');
+    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'hi')).toBe('चचेरा भाई');
+    expect(shortLabel(kinshipBetween(g, 'kabir', 'reyansh'), 'en')).toBe('Chachera Bhai');
   });
 
   it('reaches everyone in the sample from one person', () => {

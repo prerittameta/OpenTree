@@ -147,6 +147,8 @@ export const UI = copy({
     hi: 'किसी कुंज पर टैप करें: आपकी भूमिका, जो लोग आप देख सकते हैं, और अंदर का द्वार। जुड़ा वृक्ष अपनी अनुमतियाँ रखता है।',
     en: 'Tap a grove for your role, the people you can see, and the door in. A linked tree keeps its own permissions.',
   },
+  joinFamilyWithCode: { hi: 'कोड से किसी परिवार में जुड़ें', en: 'Join a family with a code' },
+  joinKeepsTrees: { hi: 'जुड़ने से आपके मौजूदा वृक्ष नहीं छूटते और नहीं बदलते।', en: 'Joining does not leave or change the trees you already have.' },
   reading: { hi: 'सर्वर से पढ़ा जा रहा है…', en: 'Reading from the server…' },
   role: { hi: 'भूमिका', en: 'Role' },
   size: { hi: 'आकार', en: 'Size' },

@@ -2224,6 +2224,11 @@ a.button {
   margin: 0 0 8px;
 }
 
+.grove-join {
+  margin: 14px 0 18px;
+  max-width: 36rem;
+}
+
 .grove-eyebrow {
   margin: 0 0 6px;
   font-size: var(--step--1);

@@ -109,6 +109,7 @@ export const UI = copy({
   family: { hi: 'परिवार', en: 'Family' },
   foldFamily: { hi: '{name} · {n} लोग', en: '{name} · {n} people' },
   foldTitle: { hi: '{surname} परिवार', en: '{surname} family' },
+  foldPersonTitle: { hi: '{name} का परिवार', en: "{name}'s family" },
   foldOpen: { hi: '{name} दिखाएँ', en: 'Show {name}' },
   foldClose: { hi: '{name} समेटें', en: 'Fold {name}' },
   blockRename: { hi: '{name} का नाम बदलें', en: 'Rename {name}' },

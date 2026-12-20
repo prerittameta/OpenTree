@@ -3,7 +3,7 @@ import type { Person, TreeData } from './types';
 import { Refusal, type Account, type Backend } from './lib/backend';
 import { buildGraph, fullName } from './lib/graph';
 import { kinshipBetween, kinshipFrom } from './lib/kinship';
-import { computeLayout, loadOpenFolds, marriedOutFolds, saveOpenFolds, type MarriedOut } from './lib/layout';
+import { computeLayout, foldDrawing, foldIsOpen, loadOpenFolds, loadShutFolds, marriedOutFolds, saveOpenFolds, saveShutFolds, type MarriedOut } from './lib/layout';
 import { canEdit, canSee } from './lib/privacy';
 import { blockFamily, explainAction, loadRequests, loadSentRequests, nameBlock, namesIn, removeBlock, type SentRequest } from './lib/family';
 import { treeOfFamily, visibleFamilyIds } from './lib/groves';
@@ -244,19 +244,12 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   const drawn = useMemo(() => buildGraph(data), [data]);
   const folds = useMemo(() => marriedOutFolds(data, drawn), [data, drawn]);
   const [openFolds, setOpenFolds] = useState(() => loadOpenFolds(data.meId));
+  const [shutFolds, setShutFolds] = useState(() => loadShutFolds(data.meId));
+  const openIds = useMemo(() => new Set(folds.filter((fold) => foldIsOpen(fold, openFolds, shutFolds)).map((fold) => fold.id)), [folds, openFolds, shutFolds]);
   const layout = useMemo(() => {
-    const omit = new Set<string>();
-    const pills = new Set<string>();
-    const frames: string[][] = [];
-    for (const fold of folds) {
-      if (openFolds.has(fold.id)) frames.push(fold.members);
-      else {
-        pills.add(fold.anchorId);
-        for (const id of fold.members) omit.add(id);
-      }
-    }
+    const { omit, pills, frames } = foldDrawing(folds, openFolds, shutFolds);
     return computeLayout(data, drawn, { omit, pills, frames });
-  }, [data, drawn, folds, openFolds]);
+  }, [data, drawn, folds, openFolds, shutFolds]);
   const viewer = graph.byId.get(viewerId)!;
   const kin = useMemo(() => kinshipFrom(graph, viewerId), [graph, viewerId]);
   const selected = selectedId ? graph.byId.get(selectedId) : undefined;
@@ -288,21 +281,28 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
     if (shownAs.current === viewerId) return;
     shownAs.current = viewerId;
     setOpenFolds(loadOpenFolds(viewerId));
+    setShutFolds(loadShutFolds(viewerId));
     canvas.current?.focus(viewerId);
   }, [viewerId]);
 
   const reveal = useCallback(
     (ids: readonly string[]) => {
+      const hit = folds.filter((fold) => !foldIsOpen(fold, openFolds, shutFolds) && fold.members.some((id) => ids.includes(id)));
+      if (!hit.length) return;
       setOpenFolds((prev) => {
-        const hit = folds.filter((fold) => !prev.has(fold.id) && fold.members.some((id) => ids.includes(id)));
-        if (!hit.length) return prev;
         const next = new Set(prev);
-        for (const fold of hit) next.add(fold.id);
+        for (const fold of hit) if (!fold.defaultOpen) next.add(fold.id);
         saveOpenFolds(viewerId, next);
         return next;
       });
+      setShutFolds((prev) => {
+        const next = new Set(prev);
+        for (const fold of hit) if (fold.defaultOpen) next.delete(fold.id);
+        saveShutFolds(viewerId, next);
+        return next;
+      });
     },
-    [folds, viewerId],
+    [folds, viewerId, openFolds, shutFolds],
   );
 
   useEffect(() => {
@@ -357,6 +357,17 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   };
 
   const toggleFold = (id: string) => {
+    const fold = folds.find((item) => item.id === id);
+    if (fold?.defaultOpen) {
+      setShutFolds((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        saveShutFolds(viewerId, next);
+        return next;
+      });
+      return;
+    }
     setOpenFolds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -491,7 +502,7 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
         onPick={pick}
         onBackground={() => setSelectedId(null)}
         folds={folds}
-        openFolds={openFolds}
+        openFolds={openIds}
         onToggleFold={toggleFold}
         canRename={mayRenameBlock}
         onRename={renameBlock}

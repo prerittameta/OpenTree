@@ -368,10 +368,6 @@ button {
   object-fit: cover;
 }
 
-.avatar-passed .avatar-face {
-  filter: saturate(0.8) brightness(0.95);
-}
-
 .garland {
   position: absolute;
   left: 50%;

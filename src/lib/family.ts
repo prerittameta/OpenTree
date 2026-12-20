@@ -10,7 +10,7 @@
  */
 import type { Family, Gender, Lang, Person, TreeData } from '../types';
 import { Refusal, type Row, type Store } from './backend';
-import { fill, t } from './i18n';
+import { fill, t, type CopyKey } from './i18n';
 import { isDeceased, type Graph } from './graph';
 import { canSee, isAdminOf, isMinor } from './privacy';
 
@@ -76,44 +76,37 @@ export type Action =
   | 'load';
 
 /** What the server's plain "no" means for each thing a person can ask for. */
-const NOT_ALLOWED: Record<Action, string> = {
-  invite:
-    'An invitation could not be made for this person. They may already have an account, or you may not be the one to act for them. Only a family admin, or the parent of a child under 18, can invite someone who has no account yet.',
-  preview: 'This code does not work. It may have been typed wrongly, already used, replaced by a newer one, or it may have run out after 7 days. Ask the person who made it for a new code.',
-  redeem: 'This code does not work. It may have been typed wrongly, already used, replaced by a newer one, or it may have run out after 7 days. Ask the person who made it for a new code.',
-  'cancel claim': 'There is no waiting claim to give up. It may have already finished or ended.',
-  answer: 'This request cannot be answered any more. It may already have been answered, taken back, or have run out.',
-  withdraw: 'This request cannot be taken back. It may already have been answered.',
-  'make admin':
-    'This person could not be made an admin. They must be a member of this family who has signed in with an account of their own, and only an admin of the family can hand on the role.',
-  'step down': 'You could not step down. Only an admin of this family can.',
-  remove:
-    'This person could not be removed. Someone who has an account can only be removed by themselves. Someone without one can be removed by whoever added them, or by an admin of their family.',
-  restore: 'This person could not be brought back. Only whoever removed them, or an admin of their family, can do that.',
-  load: 'This could not be read just now. Try again in a little while.',
+const NOT_ALLOWED: Record<Action, CopyKey> = {
+  invite: 'refuseInvite',
+  preview: 'refuseCode',
+  redeem: 'refuseCode',
+  'cancel claim': 'refuseCancelClaim',
+  answer: 'refuseAnswer',
+  withdraw: 'refuseWithdraw',
+  'make admin': 'refuseMakeAdmin',
+  'step down': 'refuseStepDown',
+  remove: 'refuseRemove',
+  restore: 'refuseRestore',
+  load: 'refuseLoad',
 };
 
 const THREE_PARENTS = 'Bringing this person back would give someone three parents by birth.';
-const THREE_PARENTS_WORDS =
-  'This person cannot be brought back, because someone they are a parent of already has two other parents by birth. Remove one of those first.';
 
 /** The one sentence the database words for people, which the screens say in their own terms. */
 const LAST_ADMIN = 'A family needs an admin. Make someone else an admin first.';
-const LAST_ADMIN_WORDS =
-  'A family always keeps at least one admin, and you are the last one who can be seen. Make someone else an admin first, then you can step down or be removed.';
 
 /**
  * Why something was refused, for a person. The server's own message is never shown:
  * it was written for developers, or says the same "no" for every reason on purpose.
  */
-export function explainAction(error: unknown, action: Action): string {
+export function explainAction(error: unknown, action: Action, lang: Lang = 'en'): string {
   if (error instanceof Refusal) {
-    if (error.code === 'network') return 'Could not reach the server. Check your connection and try again.';
-    if (error.code === '42501') return NOT_ALLOWED[action];
-    if (error.code === '22023' && error.message === LAST_ADMIN) return LAST_ADMIN_WORDS;
-    if (error.code === '22023' && error.message === THREE_PARENTS && action === 'restore') return THREE_PARENTS_WORDS;
+    if (error.code === 'network') return t(lang, 'errNetwork');
+    if (error.code === '42501') return t(lang, NOT_ALLOWED[action]);
+    if (error.code === '22023' && error.message === LAST_ADMIN) return t(lang, 'errLastAdmin');
+    if (error.code === '22023' && error.message === THREE_PARENTS && action === 'restore') return t(lang, 'errThreeParents');
   }
-  return 'Something went wrong and nothing was changed. Try again in a little while.';
+  return t(lang, 'errGeneric');
 }
 
 // ---------------------------------------------------------------------------

@@ -616,6 +616,116 @@ describe('a claim on a profile that is on hold', () => {
   });
 });
 
+describe('an account that started a tree of its own', () => {
+  const start = (user: string, family = 'Nayar') => db.act(user, (q) => value(q, 'start_family', { family_name: family, given: 'Nina' }));
+  const people = (user: string) => db.act(user, (q) => q('select 1 from people'));
+
+  it('may use a code, keeps the tree it started, and then has the invited profile only', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik', 'rohit', 'sneha']);
+      const solo = await start(NO_CLAIM_USER);
+      expect(await claimed('advik')).toEqual([]);
+      const { code } = await invite('mahesh', 'advik');
+
+      expect(await db.act(NO_CLAIM_USER, (q) => call(q, 'preview_invitation', { code }))).toEqual([expect.objectContaining({ profile_given: 'Advik', invited_by_given: 'Mahesh' })]);
+      expect(await redeem(NO_CLAIM_USER, code)).toEqual([{ status: 'claimed', profile_id: db.person('advik') }]);
+      expect(await claimed('advik')).toEqual([NO_CLAIM_USER]);
+      expect(await myClaim(NO_CLAIM_USER)).toEqual([{ state: 'claimed', profile_id: db.person('advik') }]);
+
+      // One account, one person: the one it started is let go, not removed.
+      expect(await db.admin('select 1 from person_claims where user_id = $1', [NO_CLAIM_USER])).toHaveLength(1);
+      expect(await db.admin('select 1 from person_claims where person_id = $1', [solo])).toEqual([]);
+      expect(await db.admin('select 1 from people where id = $1', [solo])).toHaveLength(1);
+      expect(await db.admin('select 1 from removed_people where person_id = $1', [solo])).toEqual([]);
+      expect(await db.admin(`select 1 from families f join family_members m on m.family_id = f.id where f.name = 'Nayar' and m.person_id = $1`, [solo])).toHaveLength(1);
+
+      // The account reads the invited person's tree and nothing of the one it left.
+      expect((await db.act(NO_CLAIM_USER, (q) => q<{ id: string }>('select id from people'))).map((r) => r.id)).not.toContain(solo);
+      expect(await people(NO_CLAIM_USER)).not.toEqual([]);
+    });
+  });
+
+  it('waits for the relatives like any other account, and is only let go of the tree it started when they agree', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik']);
+      const solo = await start(NO_CLAIM_USER);
+      const { code } = await invite('rohit', 'advik');
+      expect(await redeem(NO_CLAIM_USER, code)).toEqual([{ status: 'waiting', profile_id: db.person('advik') }]);
+      // Meanwhile it is still the one who started the tree, and reads it.
+      expect(await db.admin('select 1 from person_claims where person_id = $1', [solo])).toHaveLength(1);
+      expect(await people(NO_CLAIM_USER)).toHaveLength(1);
+
+      const asked = await requestsOf('sneha');
+      await answer('sneha', asked[0].request_id, true);
+      expect(await claimed('advik')).toEqual([NO_CLAIM_USER]);
+      expect(await db.admin('select 1 from person_claims where person_id = $1', [solo])).toEqual([]);
+      expect(await db.admin('select 1 from people where id = $1', [solo])).toHaveLength(1);
+    });
+  });
+
+  it('keeps the tree it started when the claim is refused or given up', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik']);
+      const solo = await start(NO_CLAIM_USER);
+      const { code } = await invite('rohit', 'advik');
+      await redeem(NO_CLAIM_USER, code);
+      const [asked] = await requestsOf('sneha');
+      await answer('sneha', asked.request_id, false);
+      expect(await myClaim(NO_CLAIM_USER)).toEqual([{ state: 'declined', profile_id: db.person('advik') }]);
+      expect(await db.admin('select user_id from person_claims where person_id = $1', [solo])).toEqual([{ user_id: NO_CLAIM_USER }]);
+      expect(await claimed('advik')).toEqual([]);
+    });
+  });
+
+  it('is refused once the tree has anyone else in it, with the same refusal as any account that has a person', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik', 'rohit', 'sneha']);
+      const solo = await start(NO_CLAIM_USER);
+      const { code } = await invite('mahesh', 'advik');
+      await db.act(NO_CLAIM_USER, (q) => value(q, 'add_relative', { base_id: solo, kind: 'child', given: 'Little' }));
+      await db.act(NO_CLAIM_USER, async (q) => {
+        expect(await refusedCall(q, 'redeem_invitation', { code })).toMatchObject({ code: DENIED, message: SAME_REFUSAL });
+        expect(await refusedCall(q, 'preview_invitation', { code })).toMatchObject({ code: DENIED, message: SAME_REFUSAL });
+      });
+      expect(await db.admin('select 1 from claim_attempts')).toEqual([]);
+      expect(await claimed('advik')).toEqual([]);
+    });
+  });
+
+  it('is refused when someone was added to its family, or it removed itself', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik', 'rohit', 'sneha']);
+      const solo = await start(NO_CLAIM_USER);
+      const { code } = await invite('mahesh', 'advik');
+      const family = (await db.admin<{ family_id: string }>('select family_id from family_members where person_id = $1', [solo]))[0].family_id;
+      await db.admin('insert into family_members (family_id, person_id) values ($1, $2)', [family, db.person('advik')]);
+      await db.act(NO_CLAIM_USER, async (q) => expect(await refusedCall(q, 'redeem_invitation', { code })).toMatchObject({ code: DENIED, message: SAME_REFUSAL }));
+    });
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik', 'rohit', 'sneha']);
+      const solo = await start(NO_CLAIM_USER);
+      const { code } = await invite('mahesh', 'advik');
+      await db.admin('insert into removed_people (person_id) values ($1)', [solo]);
+      await db.act(NO_CLAIM_USER, async (q) => expect(await refusedCall(q, 'redeem_invitation', { code })).toMatchObject({ code: DENIED, message: SAME_REFUSAL }));
+    });
+  });
+
+  it('ends a waiting claim, and keeps the tree, when it grows before the relatives answer', async () => {
+    await db.sandbox(async () => {
+      await unclaim(db, ['advik']);
+      const solo = await start(NO_CLAIM_USER);
+      const { code } = await invite('rohit', 'advik');
+      await redeem(NO_CLAIM_USER, code);
+      await db.act(NO_CLAIM_USER, (q) => value(q, 'add_relative', { base_id: solo, kind: 'child', given: 'Little' }));
+      const [asked] = await requestsOf('sneha');
+      await answer('sneha', asked.request_id, true);
+      expect(await myClaim(NO_CLAIM_USER)).toEqual([{ state: 'cancelled', profile_id: db.person('advik') }]);
+      expect(await claimed('advik')).toEqual([]);
+      expect(await db.admin('select 1 from person_claims where person_id = $1', [solo])).toHaveLength(1);
+    });
+  });
+});
+
 describe('the new tables stay closed', () => {
   it('cannot be read or written from the browser by anyone, even about themselves', async () => {
     await db.sandbox(async () => {

@@ -44,7 +44,7 @@ import {
   type Request,
 } from './family';
 import { buildGraph } from './graph';
-import { loadTree } from './remote';
+import { loadTree, startFamily } from './remote';
 
 const DAY = 24 * 3600 * 1000;
 const NOON = Date.UTC(2026, 11, 14, 12);
@@ -103,6 +103,16 @@ describe('why the server said no', () => {
     // A code that does not work says why it might not, whichever of the two screens it was typed on.
     expect(explainAction(new Refusal('42501', 'x'), 'preview')).toBe(explainAction(new Refusal('42501', 'x'), 'redeem'));
     expect(explainAction(new Refusal('42501', 'x'), 'preview')).toMatch(/7 days/);
+  });
+
+  it('says the same in Hindi, for every refusal, with nothing of what the server said', () => {
+    for (const action of ACTIONS) {
+      const hindi = explainAction(new Refusal('42501', 'You are not allowed to do this.'), action, 'hi');
+      expect(hindi, action).toMatch(/[\u0900-\u097F]/);
+      expect(hindi, action).not.toBe(explainAction(new Refusal('42501', 'You are not allowed to do this.'), action));
+    }
+    expect(explainAction(new Refusal('network', 'Failed to fetch'), 'remove', 'hi')).toMatch(/सर्वर/);
+    expect(explainAction('plain string', 'load', 'hi')).toMatch(/[\u0900-\u097F]/);
   });
 
   it('explains the last admin, and a network that is down', () => {
@@ -326,6 +336,32 @@ describe('making an invitation and using it', () => {
       const refused = await refusedWith(signedIn('mahesh', (s) => createInvitation(s, db.person('rohit'))));
       expect(explainAction(refused, 'invite')).toMatch(/could not be made for this person/);
       expect(explainAction(refused, 'invite')).not.toContain(refused.message);
+    }),
+  );
+
+  it(
+    'lets an account that started a tree of its own use a code, and refuses one that has a real person',
+    scene(async () => {
+      await unclaim(db, ['advik', 'rohit', 'sneha']);
+      const { code } = await signedIn('mahesh', (s) => createInvitation(s, db.person('advik')));
+      const solo = await asAccount(db.pg, NO_CLAIM_USER, async (s) => {
+        const me = await startFamily(s, { familyName: 'Nayar', given: 'Nina', surname: '', gender: 'f' });
+        expect(await previewInvitation(s, code)).toMatchObject({ profileGiven: 'Advik' });
+        expect(await redeemInvitation(s, code)).toBe('claimed');
+        return me;
+      });
+      expect(await asAccount(db.pg, NO_CLAIM_USER, loadClaim)).toMatchObject({ state: 'claimed' });
+      const tree = await asAccount(db.pg, NO_CLAIM_USER, loadTree);
+      expect(tree?.people.some((p) => p.id === db.person('advik'))).toBe(true);
+      expect(tree?.people.some((p) => p.id === solo)).toBe(false);
+      // The tree it started is kept, with nobody on it.
+      expect(await db.admin('select 1 from people where id = $1', [solo])).toHaveLength(1);
+
+      // An account that already has a real person gets the same plain answer as for a code that does not work.
+      await unclaim(db, ['sneha']);
+      const second = await signedIn('mahesh', (s) => createInvitation(s, db.person('sneha')));
+      const refused = await refusedWith(signedIn('aditi', (s) => redeemInvitation(s, second.code)));
+      expect(explainAction(refused, 'redeem')).toMatch(/This code does not work/);
     }),
   );
 });

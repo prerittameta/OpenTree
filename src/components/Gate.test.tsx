@@ -33,7 +33,8 @@ describe('the page for an account that is nobody in any tree', () => {
     expect(words).toContain('Ask a relative to invite me');
     expect(words).toContain('Start my own tree');
     expect(html.indexOf('Have an invitation code?')).toBeLessThan(html.indexOf('Ask a relative to invite me'));
-    expect(html.indexOf('Ask a relative to invite me')).toBeLessThan(html.indexOf('Start my own tree'));
+    // The phrase "Start my own tree" also appears inside the invitation message, so the button is matched by its class.
+    expect(html.indexOf('Ask a relative to invite me')).toBeLessThan(html.indexOf('class="text-button">Start my own tree'));
     // The old heading is gone, and the form for a tree of its own waits until it is chosen.
     expect(words).not.toContain('Or start a tree of your own');
     expect(html.toLowerCase()).not.toContain('given-name');

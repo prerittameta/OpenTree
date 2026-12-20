@@ -460,7 +460,7 @@ export const UI = copy({
   adminSuffix: { hi: 'व्यवस्थापक', en: 'admin' },
   waitAgree: { hi: '{name} की सहमति की प्रतीक्षा', en: 'Waiting for {name} to agree' },
   livedYears: { hi: ', {age} वर्ष जिए', en: ', lived {age} years' },
-  yearsOld: { hi: ', {age} वर्ष', en: ', {age} years old' },  yearsOld: { hi: ', {age} वर्ष', en: ', {age} years old' },
+  yearsOld: { hi: ', {age} वर्ष', en: ', {age} years old' },
 
   // The page for an account that is nobody in any tree yet.
   startSignedIn: { hi: 'आप साइन इन हैं', en: 'You are signed in' },
@@ -485,7 +485,7 @@ export const UI = copy({
   },
   askRelativeNote: { hi: 'यह संदेश आपके अपने फ़ोन या ब्राउज़र से जाता है। Open Tree इसे नहीं देखता।', en: 'This message goes from your own phone or browser. Open Tree does not see it.' },
   shareMessage: { hi: 'भेजें', en: 'Send' },
-  sendWhatsApp: { hi: 'WhatsApp पर भेजें', en: 'Send on WhatsApp' },
+
   copyMessage: { hi: 'संदेश की नकल करें', en: 'Copy the message' },
 
   // Entering an invitation code.
@@ -498,7 +498,7 @@ export const UI = copy({
   checkInvitation: { hi: 'निमंत्रण जाँचें', en: 'Check the invitation' },
   inviteIsFor: { hi: 'यह निमंत्रण {name} के लिए है', en: 'This invitation is for {name}' },
   someoneLower: { hi: 'किसी', en: 'someone' },
-  thisPerson: { hi: 'यह व्यक्ति', en: 'this person' },
+
   inviteMadeBy: { hi: '{who} ने इसे बनाया। ', en: '{who} made it. ' },
   inviteWorksUntil: { hi: 'यह {day} तक चलता है। यदि आप {name} हैं, तो वृक्ष में जुड़ें।', en: 'It works until {day}. If you are {name}, join the tree.' },
   inviteCloseAsked: { hi: 'आपके जिन निकट रिश्तेदारों का खाता है, उनसे पहले सहमति माँगी जाती है। जुड़ने पर आप उनके निकट परिवार बनते हैं।', en: 'Your close relatives who have accounts are asked to agree first. Joining makes you close family to them.' },

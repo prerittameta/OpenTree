@@ -304,7 +304,11 @@ describe('widening your own view by writing', () => {
               const ownStep = key.startsWith('parent_links ') && row.kind === 'step' && row.parent_id === me;
               // That a couple ended is no news to someone who could already read all about that couple.
               const ownEnding = key.startsWith('ended_unions ') && before.has(`union_details ${row.union_id}`);
-              expect(added || ownLevel || ownStep || ownEnding, `${attacker} ran ${sql} and can now read ${key}`).toBe(true);
+              // Recording a death opens two things to the family. The owner chose this (20 Dec): anyone who may
+              // edit the name may record a passing. The personal group then defaults to family, and the union
+              // details of the person who passed away become readable. See migration 20261214070000.
+              const recordedPassing = sql === 'update person_identity set deceased = true' && (key.startsWith('person_personal ') || key.startsWith('union_details '));
+              expect(added || ownLevel || ownStep || ownEnding || recordedPassing, `${attacker} ran ${sql} and can now read ${key}`).toBe(true);
             }
           });
         }

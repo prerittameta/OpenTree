@@ -47,7 +47,7 @@ export const TERMS: Record<string, Term> = {
   'F.B+.W': ['ताई', 'Tai', 'father’s elder brother’s wife'],
   'F.B-.W': ['चाची', 'Chachi', 'father’s younger brother’s wife'],
   'F.Z': ['बुआ', 'Bua', 'father’s sister'],
-  'F.Z.H': ['फूफा', 'Phupha', 'father’s sister’s husband'],
+  'F.Z.H': ['फूफा', 'Fufa', 'father’s sister’s husband'],
   'M.B': ['मामा', 'Mama', 'mother’s brother'],
   'M.B.W': ['मामी', 'Mami', 'mother’s brother’s wife'],
   'M.B+.W': ['मामी', 'Mami', 'mother’s elder brother’s wife'],
@@ -57,8 +57,8 @@ export const TERMS: Record<string, Term> = {
 
   'F.B.S': ['चचेरा भाई', 'Chachera Bhai', 'father’s brother’s son'],
   'F.B.D': ['चचेरी बहन', 'Chacheri Behen', 'father’s brother’s daughter'],
-  'F.Z.S': ['फुफेरा भाई', 'Phuphera Bhai', 'father’s sister’s son'],
-  'F.Z.D': ['फुफेरी बहन', 'Phupheri Behen', 'father’s sister’s daughter'],
+  'F.Z.S': ['फुफेरा भाई', 'Fufera Bhai', 'father’s sister’s son'],
+  'F.Z.D': ['फुफेरी बहन', 'Fuferi Behen', 'father’s sister’s daughter'],
   'M.B.S': ['ममेरा भाई', 'Mamera Bhai', 'mother’s brother’s son'],
   'M.B+.S': ['ममेरा भाई', 'Mamera Bhai', 'mother’s elder brother’s son'],
   'M.B-.S': ['ममेरा भाई', 'Mamera Bhai', 'mother’s younger brother’s son'],
@@ -132,6 +132,7 @@ export const TERMS: Record<string, Term> = {
   'W.D': ['सौतेली बेटी', 'Sauteli Beti', 'stepdaughter'],
 };
 
+// Kept for a cousin's former spouse. A current spouse is named by side and generation, see SIDE_TERMS.
 // A cousin's spouse and children take the same names as a sibling's.
 for (const side of ['F.B', 'F.Z', 'M.B', 'M.Z']) {
   TERMS[`${side}.S.W`] = ['भाभी', 'Bhabhi', 'cousin’s wife'];
@@ -140,14 +141,6 @@ for (const side of ['F.B', 'F.Z', 'M.B', 'M.Z']) {
   TERMS[`${side}.S.D`] = ['भतीजी', 'Bhatiji', 'cousin’s daughter'];
   TERMS[`${side}.D.S`] = ['भांजा', 'Bhanja', 'cousin’s son'];
   TERMS[`${side}.D.D`] = ['भांजी', 'Bhanji', 'cousin’s daughter'];
-}
-
-// And a parent's cousin takes the same name as a parent's sibling.
-for (const side of ['F.B', 'F.Z', 'M.B', 'M.Z']) {
-  TERMS[`F.${side}.S`] = ['चाचा', 'Chacha', 'father’s cousin'];
-  TERMS[`F.${side}.D`] = ['बुआ', 'Bua', 'father’s cousin'];
-  TERMS[`M.${side}.S`] = ['मामा', 'Mama', 'mother’s cousin'];
-  TERMS[`M.${side}.D`] = ['मौसी', 'Mausi', 'mother’s cousin'];
 }
 
 // A husband's or wife's cousin takes the same name as their sibling.
@@ -160,52 +153,7 @@ for (const side of ['F.B', 'F.Z', 'M.B', 'M.Z']) {
 
 const add = (terms: Record<string, Term>) => Object.assign(TERMS, terms);
 
-/**
- * Names for the chains below follow one regional choice: जीजा for a sister's husband (never
- * बहनोई) and भाभी for a brother's wife. Where no single word is used everywhere, the entry is
- * the plain Hindi chain ("दादी के भाई"), which still counts as a name, rather than a made-up
- * headline word.
- */
-
-// A grandparent's brothers and sisters, and their husbands and wives.
-const GRANDPARENTS: [code: string, hi: string, roman: string, en: string][] = [
-  ['F.F', 'दादा', 'Dada', 'father’s father'],
-  ['F.M', 'दादी', 'Dadi', 'father’s mother'],
-  ['M.F', 'नाना', 'Nana', 'mother’s father'],
-  ['M.M', 'नानी', 'Nani', 'mother’s mother'],
-];
-for (const [code, hi, roman, en] of GRANDPARENTS) {
-  TERMS[`${code}.B`] = [`${hi} के भाई`, `${roman} ke Bhai`, `${en}’s brother`];
-  TERMS[`${code}.B.W`] = [`${hi} के भाई की पत्नी`, `${roman} ke Bhai ki Patni`, `${en}’s brother’s wife`];
-  TERMS[`${code}.Z`] = [`${hi} की बहन`, `${roman} ki Behen`, `${en}’s sister`];
-  TERMS[`${code}.Z.H`] = [`${hi} की बहन के पति`, `${roman} ki Behen ke Pati`, `${en}’s sister’s husband`];
-}
-// Dada's and Nana's brothers are told apart by age, as a father's brothers are.
-add({
-  'F.F.B+': ['बड़े दादा', 'Bade Dada', 'father’s father’s elder brother'],
-  'F.F.B-': ['छोटे दादा', 'Chhote Dada', 'father’s father’s younger brother'],
-  'F.F.B+.W': ['बड़ी दादी', 'Badi Dadi', 'father’s father’s elder brother’s wife'],
-  'F.F.B-.W': ['छोटी दादी', 'Chhoti Dadi', 'father’s father’s younger brother’s wife'],
-  'F.F.Z': ['बुआ दादी', 'Bua Dadi', 'father’s father’s sister'],
-  'F.F.Z.H': ['फूफा दादा', 'Phupha Dada', 'father’s father’s sister’s husband'],
-  // Nana's brother is Nana, and his wife Nani, unless the birth years tell elder from younger.
-  'M.F.B': ['नाना', 'Nana', 'mother’s father’s brother'],
-  'M.F.B.W': ['नानी', 'Nani', 'mother’s father’s brother’s wife'],
-  'M.F.B+': ['बड़े नाना', 'Bade Nana', 'mother’s father’s elder brother'],
-  'M.F.B-': ['छोटे नाना', 'Chhote Nana', 'mother’s father’s younger brother'],
-  'M.F.B+.W': ['बड़ी नानी', 'Badi Nani', 'mother’s father’s elder brother’s wife'],
-  'M.F.B-.W': ['छोटी नानी', 'Chhoti Nani', 'mother’s father’s younger brother’s wife'],
-});
-
-// A second cousin: a grandparent's brother's or sister's grandchild.
-for (const [code] of GRANDPARENTS) {
-  for (const sibling of ['B', 'Z']) {
-    for (const middle of ['S', 'D']) {
-      TERMS[`${code}.${sibling}.${middle}.S`] = ['दूर के भाई', 'Door ke Bhai', 'second cousin'];
-      TERMS[`${code}.${sibling}.${middle}.D`] = ['दूर की बहन', 'Door ki Behen', 'second cousin'];
-    }
-  }
-}
+// जीजा for a sister's husband (never बहनोई) and भाभी for a brother's wife, as everywhere below.
 
 // A husband's or wife's parent's brothers and sisters, and their husbands and wives.
 for (const [spouse, whose] of [['H', 'husband’s'], ['W', 'wife’s']]) {
@@ -217,7 +165,7 @@ for (const [spouse, whose] of [['H', 'husband’s'], ['W', 'wife’s']]) {
     [`${spouse}.F.B-.W`]: ['चाची सास', 'Chachi Saas', `${whose} father’s younger brother’s wife`],
     [`${spouse}.F.B.W`]: ['चाची सास', 'Chachi Saas', `${whose} father’s brother’s wife`],
     [`${spouse}.F.Z`]: ['बुआ सास', 'Bua Saas', `${whose} father’s sister`],
-    [`${spouse}.F.Z.H`]: ['फूफा ससुर', 'Phupha Sasur', `${whose} father’s sister’s husband`],
+    [`${spouse}.F.Z.H`]: ['फूफा ससुर', 'Fufa Sasur', `${whose} father’s sister’s husband`],
     [`${spouse}.M.B`]: ['मामा ससुर', 'Mama Sasur', `${whose} mother’s brother`],
     [`${spouse}.M.B.W`]: ['मामी सास', 'Mami Saas', `${whose} mother’s brother’s wife`],
     [`${spouse}.M.Z`]: ['मौसी सास', 'Mausi Saas', `${whose} mother’s sister`],
@@ -270,4 +218,55 @@ export const WORDS: Record<string, Word> = {
   SD: { en: 'stepdaughter', hi: 'सौतेली बेटी', oblique: 'सौतेली बेटी', feminine: true, honorific: false },
   W: { en: 'wife', hi: 'पत्नी', oblique: 'पत्नी', feminine: true, honorific: false },
   E: { en: 'spouse', hi: 'जीवनसाथी', oblique: 'जीवनसाथी', feminine: false, honorific: true },
+};
+
+/**
+ * Relatives on the father's or mother's side are named by side and generation, not by how long
+ * the path is. These are the words, used by kinship.ts: a man or woman one generation up, a
+ * cousin's [brother, sister] by the word for their parent, the grandparents' generation, and
+ * the children of a cousin. There is no word for distance, such as "door ke".
+ */
+const word = (hi: string, roman: string, en: string): Term => [hi, roman, en];
+
+export const SIDE_TERMS = {
+  mama: word('मामा', 'Mama', 'mother’s side, man one generation up'),
+  mami: word('मामी', 'Mami', 'wife of a mama'),
+  mausi: word('मौसी', 'Mausi', 'mother’s side, woman one generation up'),
+  mausa: word('मौसा', 'Mausa', 'husband of a mausi'),
+  tau: word('ताऊ', 'Tau', 'father’s side, man older than father'),
+  tai: word('ताई', 'Tai', 'wife of a tau'),
+  chacha: word('चाचा', 'Chacha', 'father’s side, man younger than father'),
+  chachi: word('चाची', 'Chachi', 'wife of a chacha'),
+  bua: word('बुआ', 'Bua', 'father’s side, woman one generation up'),
+  fufa: word('फूफा', 'Fufa', 'husband of a bua'),
+
+  dada: word('दादा', 'Dada', 'father’s side, man two generations up'),
+  dadi: word('दादी', 'Dadi', 'father’s side, woman two generations up'),
+  nana: word('नाना', 'Nana', 'mother’s side, man two generations up'),
+  nani: word('नानी', 'Nani', 'mother’s side, woman two generations up'),
+  badeDada: word('बड़े दादा', 'Bade Dada', 'elder than the grandfather'),
+  chhoteDada: word('छोटे दादा', 'Chhote Dada', 'younger than the grandfather'),
+  badiDadi: word('बड़ी दादी', 'Badi Dadi', 'wife of a bade dada'),
+  chhotiDadi: word('छोटी दादी', 'Chhoti Dadi', 'wife of a chhote dada'),
+  badeNana: word('बड़े नाना', 'Bade Nana', 'elder than the grandfather'),
+  chhoteNana: word('छोटे नाना', 'Chhote Nana', 'younger than the grandfather'),
+  badiNani: word('बड़ी नानी', 'Badi Nani', 'wife of a bade nana'),
+  chhotiNani: word('छोटी नानी', 'Chhoti Nani', 'wife of a chhote nana'),
+  buaDadi: word('बुआ दादी', 'Bua Dadi', 'grandfather’s sister'),
+  fufaDada: word('फूफा दादा', 'Fufa Dada', 'grandfather’s sister’s husband'),
+
+  bhatija: word('भतीजा', 'Bhatija', 'son of a male cousin'),
+  bhatiji: word('भतीजी', 'Bhatiji', 'daughter of a male cousin'),
+  bhanja: word('भांजा', 'Bhanja', 'son of a female cousin'),
+  bhanji: word('भांजी', 'Bhanji', 'daughter of a female cousin'),
+  bhabhi: word('भाभी', 'Bhabhi', 'wife of a male cousin'),
+  jija: word('जीजा', 'Jija', 'husband of a female cousin'),
+} satisfies Record<string, Term>;
+
+/** A cousin as [brother, sister], by the side and the gender of their parent in the family line. */
+export const COUSINS: Record<string, [Term, Term]> = {
+  'M.m': [word('ममेरा भाई', 'Mamera Bhai', 'child of a mama'), word('ममेरी बहन', 'Mameri Behen', 'child of a mama')],
+  'M.f': [word('मौसेरा भाई', 'Mausera Bhai', 'child of a mausi'), word('मौसेरी बहन', 'Mauseri Behen', 'child of a mausi')],
+  'F.m': [word('चचेरा भाई', 'Chachera Bhai', 'child of a chacha or tau'), word('चचेरी बहन', 'Chacheri Behen', 'child of a chacha or tau')],
+  'F.f': [word('फुफेरा भाई', 'Fufera Bhai', 'child of a bua'), word('फुफेरी बहन', 'Fuferi Behen', 'child of a bua')],
 };

@@ -1,4 +1,4 @@
-import { TERMS, WORDS, type Term } from '../data/kinshipTerms';
+import { COUSINS, SIDE_TERMS, TERMS, WORDS, type Term } from '../data/kinshipTerms';
 import type { Lang } from '../types';
 import { elderOf, pairKey, type Graph } from './graph';
 
@@ -153,7 +153,7 @@ function build(g: Graph, seen: Map<string, Hop | null>, from: string, to: string
   const { descEn, descHi } = describe(steps);
   const exact = steps.map((s) => s.code + s.age).join('.');
   const plain = steps.map((s) => s.code).join('.');
-  const term = TERMS[exact] ?? TERMS[plain] ?? ancestorsSpouse(steps);
+  const term = bySideAndGeneration(g, from, to) ?? TERMS[exact] ?? TERMS[plain] ?? ancestorsSpouse(steps);
   const ordered = spouseWords(g, from, to);
 
   return {
@@ -169,6 +169,153 @@ function build(g: Graph, seen: Map<string, Hop | null>, from: string, to: string
     descEn,
     descHi,
   };
+}
+
+type Side = 'F' | 'M';
+
+/** Where the viewer and a relative meet: `u` generations up from the viewer, `d` down to the relative. */
+interface Line {
+  side: Side;
+  /** The viewer's parent through whom this side is reached. */
+  via: string;
+  /** The common ancestor. */
+  a: string;
+  u: number;
+  d: number;
+}
+
+/** Every ancestor of `id`, itself included, with the number of generations up. */
+function upDepths(g: Graph, id: string): Map<string, number> {
+  const depth = new Map<string, number>([[id, 0]]);
+  const queue = [id];
+  for (let i = 0; i < queue.length; i++) {
+    for (const p of g.parents.get(queue[i]) ?? []) {
+      if (depth.has(p)) continue;
+      depth.set(p, depth.get(queue[i])! + 1);
+      queue.push(p);
+    }
+  }
+  return depth;
+}
+
+/** The parents of `id` that lie on the way up to `a`, when `a` is `dist` generations above `id`. */
+function towards(g: Graph, id: string, a: string, dist: number): string[] {
+  return (g.parents.get(id) ?? []).filter((p) => upDepths(g, p).get(a) === dist - 1);
+}
+
+/**
+ * How `to` is a blood relative of `from` through the father (F) and through the mother (M).
+ * Null for the viewer's own line, brothers and sisters and their children, and anyone who is
+ * not a blood relative, which the chain table names.
+ */
+function lines(g: Graph, from: string, to: string): Line[] | null {
+  const theirs = upDepths(g, to);
+  if (theirs.has(from)) return null;
+  const found = new Map<Side, Line>();
+  for (const via of g.parents.get(from) ?? []) {
+    const gender = g.byId.get(via)?.gender;
+    const side = gender === 'm' ? 'F' : gender === 'f' ? 'M' : null;
+    if (!side) continue;
+    for (const [a, depth] of upDepths(g, via)) {
+      const d = theirs.get(a);
+      if (d === undefined) continue;
+      const line: Line = { side, via, a, u: depth + 1, d };
+      const best = found.get(side);
+      if (!best || line.u + line.d < best.u + best.d) found.set(side, line);
+    }
+  }
+  const all = [found.get('F'), found.get('M')].filter((l): l is Line => !!l);
+  return all.length && all.every((l) => l.u >= 2 && l.d >= 1) ? all : null;
+}
+
+/** The word for one side, with what the word becomes for the husband or wife of that person. */
+interface SideWord {
+  term: Term;
+  spouse?: [gender: 'm' | 'f', term: Term];
+}
+
+const T = SIDE_TERMS;
+
+function sideWord(g: Graph, to: string, l: Line): SideWord | null {
+  const person = g.byId.get(to);
+  const gender = person?.gender;
+  if (gender !== 'm' && gender !== 'f') return null;
+  const man = gender === 'm';
+  const generation = l.u - l.d;
+
+  // One generation up: mama and mausi, tau, chacha and bua, at any distance.
+  if (generation === 1) {
+    if (l.side === 'M') return man ? { term: T.mama, spouse: ['f', T.mami] } : { term: T.mausi, spouse: ['m', T.mausa] };
+    if (!man) return { term: T.bua, spouse: ['m', T.fufa] };
+    return elderOf(person, g.byId.get(l.via)) === 1
+      ? { term: T.tau, spouse: ['f', T.tai] }
+      : { term: T.chacha, spouse: ['f', T.chachi] };
+  }
+
+  // The same generation: the word for the parent in the family line decides.
+  if (generation === 0) {
+    const parent = towards(g, to, l.a, l.d).map((id) => g.byId.get(id)).find((p) => p?.gender === 'm' || p?.gender === 'f');
+    if (!parent) return null;
+    const pair = COUSINS[`${l.side}.${parent.gender}`];
+    return { term: man ? pair[0] : pair[1], ...(man ? { spouse: ['f', T.bhabhi] as const } : { spouse: ['m', T.jija] as const }) };
+  }
+
+  // Two generations up: dada and dadi, nana and nani; bade and chhote only when the years tell.
+  if (generation === 2) {
+    const grandparent = towards(g, l.via, l.a, l.u - 1).map((id) => g.byId.get(id)).find((p) => p?.gender === 'm');
+    const paternal = l.side === 'F';
+    if (!man) {
+      if (paternal && grandparent && l.u === 3 && l.d === 1) return { term: T.buaDadi, spouse: ['m', T.fufaDada] };
+      return paternal ? { term: T.dadi, spouse: ['m', T.dada] } : { term: T.nani, spouse: ['m', T.nana] };
+    }
+    const age = grandparent ? elderOf(person, grandparent) : 0;
+    if (age === 1) return paternal ? { term: T.badeDada, spouse: ['f', T.badiDadi] } : { term: T.badeNana, spouse: ['f', T.badiNani] };
+    if (age === -1) return paternal ? { term: T.chhoteDada, spouse: ['f', T.chhotiDadi] } : { term: T.chhoteNana, spouse: ['f', T.chhotiNani] };
+    return paternal ? { term: T.dada, spouse: ['f', T.dadi] } : { term: T.nana, spouse: ['f', T.nani] };
+  }
+
+  // One generation down from a cousin: bhatija and bhatiji, bhanja and bhanji.
+  if (generation === -1) {
+    const parent = towards(g, to, l.a, l.d).map((id) => g.byId.get(id)).find((p) => p?.gender === 'm' || p?.gender === 'f');
+    if (!parent) return null;
+    if (parent.gender === 'm') return { term: man ? T.bhatija : T.bhatiji };
+    return { term: man ? T.bhanja : T.bhanji };
+  }
+
+  return null;
+}
+
+/** Several words, one per side, on one line: father's side first. */
+function joined(terms: (Term | null)[]): Term | null {
+  const found = terms.filter((t): t is Term => !!t);
+  const unique = found.filter((t, i) => found.findIndex((u) => u[1] === t[1]) === i);
+  if (!unique.length) return null;
+  if (unique.length === 1) return unique[0];
+  return [unique.map((t) => t[0]).join(' · '), unique.map((t) => t[1]).join(' · '), unique.map((t) => t[2]).join(' · ')];
+}
+
+/**
+ * The name of a blood relative, or the husband or wife of one, by side and generation: the
+ * side comes from the first link (father or mother) and the generation from how far up or
+ * down the relative stands, however far away they are. Null when no such name applies.
+ */
+function bySideAndGeneration(g: Graph, from: string, to: string): Term | null {
+  const own = lines(g, from, to);
+  if (own) return joined(own.map((l) => sideWord(g, to, l)?.term ?? null));
+
+  const gender = g.byId.get(to)?.gender;
+  for (const partner of g.partners.get(to) ?? []) {
+    const ofPartner = lines(g, from, partner);
+    if (!ofPartner) continue;
+    const term = joined(
+      ofPartner.map((l) => {
+        const spouse = sideWord(g, partner, l)?.spouse;
+        return spouse && spouse[0] === gender ? spouse[1] : null;
+      }),
+    );
+    if (term) return term;
+  }
+  return null;
 }
 
 /**

@@ -15,6 +15,8 @@ interface Props {
   graph: Graph;
   viewerId: string;
   theme: ThemeSetting;
+  /** Dotted family frames are drawn. Pressed on the switch while they are. */
+  showFrames: boolean;
   comparing: boolean;
   /** Who is signed in. */
   account: Account;
@@ -22,6 +24,7 @@ interface Props {
   onViewAs(id: string): void;
   onCompare(): void;
   onTheme(theme: ThemeSetting): void;
+  onFrames(shown: boolean): void;
   onExport(): void;
   onSignOut(): void;
   /** Questions waiting for this person's answer. */
@@ -186,6 +189,14 @@ export function TopBar(props: Props) {
 
       <div className="lang-in-bar">
         <LangSwitch />
+      </div>
+
+      <div className="frames-in-bar">
+        <div className="segmented lang-switch" role="group" aria-label={t(lang, 'frames')}>
+          <button type="button" aria-pressed={props.showFrames} onClick={() => props.onFrames(!props.showFrames)}>
+            {t(lang, 'frames')}
+          </button>
+        </div>
       </div>
 
       <Popover

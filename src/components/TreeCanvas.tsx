@@ -2,11 +2,12 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import type { Lang, TreeData } from '../types';
 import { fullName, isDeceased, yearOf, type Graph } from '../lib/graph';
 import { shortLabel, type Kinship } from '../lib/kinship';
-import { AVATAR, AVATAR_CY, CARD_H, CARD_W, type Layout } from '../lib/layout';
+import { AVATAR, AVATAR_CY, CARD_H, CARD_W, type Layout, type MarriedOut } from '../lib/layout';
 import { canSee } from '../lib/privacy';
 import { fill, t } from '../lib/i18n';
 import { familyTextColor, ringColors } from '../lib/theme';
 import { Avatar } from './Avatar';
+import { Icon } from './Icon';
 
 export interface Insets {
   top: number;
@@ -40,6 +41,10 @@ interface Props {
   insets: Insets;
   onPick(id: string): void;
   onBackground(): void;
+  /** Married-out branches. Open ones are listed; the rest are folded. */
+  folds?: readonly MarriedOut[];
+  openFolds?: ReadonlySet<string>;
+  onToggleFold?(id: string): void;
   /** Profile id to the names of people who still have to agree, as the database returned them. */
   waiting?: Map<string, string>;
 }
@@ -58,7 +63,7 @@ const GENERATIONS: Record<number, 'greatGrandparents' | 'grandparents' | 'parent
 };
 
 export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(props, ref) {
-  const { data, graph, layout, viewerId, kin, lang, selectedId, path, pickedId, onPick, onBackground, waiting } = props;
+  const { data, graph, layout, viewerId, kin, lang, selectedId, path, pickedId, onPick, onBackground, waiting, folds = [], openFolds, onToggleFold } = props;
 
   const wrap = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -327,6 +332,54 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
             <div key={family.id} className="tree-label" style={{ transform: `translate(${label.x}px, ${label.y - 92}px)` }}>
               <span style={{ color: familyTextColor(family.color) }}>{/family$/i.test(family.name) ? family.name : `${family.name} family`}</span>
               {family.nativeName && <span className="tree-label-native">{family.nativeName}</span>}
+            </div>
+          );
+        })}
+
+        {folds.map((fold) => {
+          const open = openFolds?.has(fold.id) ?? false;
+          const anchor = layout.cards.get(fold.anchorId);
+          if (!open) {
+            if (!anchor) return null;
+            return (
+              <button
+                key={fold.id}
+                type="button"
+                className="fold-pill"
+                style={{ transform: `translate(${anchor.x + CARD_W + 8}px, ${anchor.y + AVATAR_CY - 18}px)` }}
+                aria-expanded={false}
+                aria-label={fill(lang, 'foldOpen', { surname: fold.surname })}
+                onClick={() => {
+                  if (!dragged.current) onToggleFold?.(fold.id);
+                }}
+              >
+                <Icon name="down" />
+                <span>{fill(lang, 'foldFamily', { surname: fold.surname, n: String(fold.members.length) })}</span>
+              </button>
+            );
+          }
+          const placed = fold.members.map((id) => layout.cards.get(id)).filter((card): card is { x: number; y: number } => !!card);
+          if (!placed.length) return null;
+          const x = Math.min(...placed.map((c) => c.x)) - 18;
+          const y = Math.min(...placed.map((c) => c.y)) - 28;
+          const w = Math.max(...placed.map((c) => c.x)) + CARD_W + 18 - x;
+          const h = Math.max(...placed.map((c) => c.y)) + CARD_H + 12 - y;
+          return (
+            <div key={fold.id}>
+              <div className="fold-frame" style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h }} />
+              <button
+                type="button"
+                className="fold-title"
+                style={{ transform: `translate(${x + 12}px, ${y - 14}px)` }}
+                aria-expanded={true}
+                aria-label={fill(lang, 'foldClose', { surname: fold.surname })}
+                onClick={() => {
+                  if (!dragged.current) onToggleFold?.(fold.id);
+                }}
+              >
+                <Icon name="down" />
+                <span>{fill(lang, 'foldTitle', { surname: fold.surname })}</span>
+              </button>
             </div>
           );
         })}

@@ -238,6 +238,49 @@ button {
   color: var(--text-soft);
 }
 
+.fold-pill,
+.fold-title {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 188px;
+  margin: 0;
+  padding: 6px 12px 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 0.875rem;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.fold-pill .icon {
+  transform: rotate(-90deg);
+}
+
+.fold-title .icon {
+  transform: none;
+}
+
+.fold-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 1.5px dotted var(--ink-soft);
+  border-radius: 18px;
+  pointer-events: none;
+}
+
+.fold-title {
+  pointer-events: auto;
+  background: var(--canvas);
+}
+
 .card {
   position: absolute;
   left: 0;

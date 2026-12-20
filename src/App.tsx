@@ -3,7 +3,7 @@ import type { Person, TreeData } from './types';
 import { Refusal, type Account, type Backend } from './lib/backend';
 import { buildGraph, fullName } from './lib/graph';
 import { kinshipBetween, kinshipFrom } from './lib/kinship';
-import { computeLayout } from './lib/layout';
+import { computeLayout, loadOpenFolds, marriedOutFolds, saveOpenFolds } from './lib/layout';
 import { canEdit, canSee } from './lib/privacy';
 import { loadRequests, loadSentRequests, namesIn, type SentRequest } from './lib/family';
 import { treeOfFamily, visibleFamilyIds } from './lib/groves';
@@ -240,8 +240,23 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   const narrow = useMedia('(max-width: 760px)');
 
   const graph = useMemo(() => buildGraph(lens ? { ...data, people: [...data.people, lens] } : data), [data, lens]);
-  const layout = useMemo(() => computeLayout(data, buildGraph(data)), [data]);
   const viewerId = graph.byId.has(viewerChoice) ? viewerChoice : data.meId;
+  const drawn = useMemo(() => buildGraph(data), [data]);
+  const folds = useMemo(() => marriedOutFolds(data, drawn), [data, drawn]);
+  const [openFolds, setOpenFolds] = useState(() => loadOpenFolds(data.meId));
+  const layout = useMemo(() => {
+    const omit = new Set<string>();
+    const pills = new Set<string>();
+    const frames: string[][] = [];
+    for (const fold of folds) {
+      if (openFolds.has(fold.id)) frames.push(fold.members);
+      else {
+        pills.add(fold.anchorId);
+        for (const id of fold.members) omit.add(id);
+      }
+    }
+    return computeLayout(data, drawn, { omit, pills, frames });
+  }, [data, drawn, folds, openFolds]);
   const viewer = graph.byId.get(viewerId)!;
   const kin = useMemo(() => kinshipFrom(graph, viewerId), [graph, viewerId]);
   const selected = selectedId ? graph.byId.get(selectedId) : undefined;
@@ -265,19 +280,37 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   }, []);
 
   useEffect(() => {
-    if (selectedId) canvas.current?.focus(selectedId);
-  }, [selectedId, narrow]);
+    if (selectedId && layout.cards.has(selectedId)) canvas.current?.focus(selectedId);
+  }, [selectedId, narrow, layout]);
 
   const shownAs = useRef(viewerId);
   useEffect(() => {
     if (shownAs.current === viewerId) return;
     shownAs.current = viewerId;
+    setOpenFolds(loadOpenFolds(viewerId));
     canvas.current?.focus(viewerId);
   }, [viewerId]);
 
+  const reveal = useCallback(
+    (ids: readonly string[]) => {
+      setOpenFolds((prev) => {
+        const hit = folds.filter((fold) => !prev.has(fold.id) && fold.members.some((id) => ids.includes(id)));
+        if (!hit.length) return prev;
+        const next = new Set(prev);
+        for (const fold of hit) next.add(fold.id);
+        saveOpenFolds(viewerId, next);
+        return next;
+      });
+    },
+    [folds, viewerId],
+  );
+
   useEffect(() => {
-    if (forward) canvas.current?.frame(forward.people);
-  }, [forward]);
+    if (forward) {
+      reveal(forward.people);
+      canvas.current?.frame(forward.people);
+    }
+  }, [forward, reveal, layout]);
 
   // The menu says how many questions are waiting, from the first moment.
   useEffect(() => {
@@ -316,10 +349,21 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   }, []);
 
   const open = (id: string) => {
+    reveal([id]);
     setSelectedId(id);
     setEditId(null);
     setCompare({ step: 'off' });
     canvas.current?.focus(id);
+  };
+
+  const toggleFold = (id: string) => {
+    setOpenFolds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      saveOpenFolds(viewerId, next);
+      return next;
+    });
   };
 
   const pick = (id: string) => {
@@ -418,6 +462,9 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
         waiting={waitingNames}
         onPick={pick}
         onBackground={() => setSelectedId(null)}
+        folds={folds}
+        openFolds={openFolds}
+        onToggleFold={toggleFold}
       />
 
       <TopBar

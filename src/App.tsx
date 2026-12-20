@@ -3,7 +3,8 @@ import type { Person, TreeData } from './types';
 import { Refusal, type Account, type Backend } from './lib/backend';
 import { buildGraph, fullName } from './lib/graph';
 import { kinshipBetween, kinshipFrom } from './lib/kinship';
-import { computeLayout, foldDrawing, foldIsOpen, loadOpenFolds, loadShutFolds, marriedOutFolds, saveOpenFolds, saveShutFolds, type MarriedOut } from './lib/layout';
+import { computeLayout, foldIsOpen, foldView, loadOpenFolds, loadShutFolds, marriedOutFolds, saveOpenFolds, saveShutFolds, type MarriedOut } from './lib/layout';
+import { loadFramesShown, saveFramesShown } from './lib/frames';
 import { canEdit, canSee } from './lib/privacy';
 import { blockFamily, explainAction, loadRequests, loadSentRequests, nameBlock, namesIn, removeBlock, type SentRequest } from './lib/family';
 import { treeOfFamily, visibleFamilyIds } from './lib/groves';
@@ -245,11 +246,16 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
   const folds = useMemo(() => marriedOutFolds(data, drawn), [data, drawn]);
   const [openFolds, setOpenFolds] = useState(() => loadOpenFolds(data.meId));
   const [shutFolds, setShutFolds] = useState(() => loadShutFolds(data.meId));
+  const [showFrames, setShowFrames] = useState(() => loadFramesShown());
+  const chooseFrames = useCallback((shown: boolean) => {
+    setShowFrames(shown);
+    saveFramesShown(shown);
+  }, []);
   const openIds = useMemo(() => new Set(folds.filter((fold) => foldIsOpen(fold, openFolds, shutFolds)).map((fold) => fold.id)), [folds, openFolds, shutFolds]);
   const layout = useMemo(() => {
-    const { omit, pills, frames } = foldDrawing(folds, openFolds, shutFolds);
+    const { omit, pills, frames } = foldView(showFrames, folds, openFolds, shutFolds);
     return computeLayout(data, drawn, { omit, pills, frames });
-  }, [data, drawn, folds, openFolds, shutFolds]);
+  }, [data, drawn, folds, openFolds, shutFolds, showFrames]);
   const viewer = graph.byId.get(viewerId)!;
   const kin = useMemo(() => kinshipFrom(graph, viewerId), [graph, viewerId]);
   const selected = selectedId ? graph.byId.get(selectedId) : undefined;
@@ -503,6 +509,7 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
         onBackground={() => setSelectedId(null)}
         folds={folds}
         openFolds={openIds}
+        showFrames={showFrames}
         onToggleFold={toggleFold}
         canRename={mayRenameBlock}
         onRename={renameBlock}
@@ -513,6 +520,7 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
         graph={graph}
         viewerId={viewerId}
         theme={theme}
+        showFrames={showFrames}
         comparing={compare.step !== 'off'}
         onSelect={open}
         onViewAs={(id) => {
@@ -524,6 +532,7 @@ function Tree({ backend, account, data, onReload, theme, onTheme: setTheme, onSi
           setCompare(compare.step === 'off' ? { step: 'first' } : { step: 'off' });
         }}
         onTheme={setTheme}
+        onFrames={chooseFrames}
         account={account}
         waiting={waiting}
         isAdmin={data.families.some((f) => f.admins.includes(data.meId))}

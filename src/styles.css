@@ -670,7 +670,8 @@ button {
   display: none;
 }
 
-.lang-in-bar .lang-switch {
+.lang-in-bar .lang-switch,
+.frames-in-bar .lang-switch {
   height: 44px;
   background: var(--bar-bg);
   border: 1px solid var(--bar-border);
@@ -681,11 +682,13 @@ button {
 }
 
 /* The in-app switch sits on the dark bar, not the cream pill, so its words stay light. */
-.lang-in-bar .lang-switch button {
+.lang-in-bar .lang-switch button,
+.frames-in-bar .lang-switch button {
   color: var(--text);
 }
 
-.lang-in-bar .lang-switch button[aria-pressed='true'] {
+.lang-in-bar .lang-switch button[aria-pressed='true'],
+.frames-in-bar .lang-switch button[aria-pressed='true'] {
   color: var(--primary-text);
 }
 

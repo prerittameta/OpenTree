@@ -227,6 +227,17 @@ export function foldDrawing(folds: readonly MarriedOut[], open: ReadonlySet<stri
 }
 
 /**
+ * What the canvas should draw for the frames switch.
+ * Hiding frames drops the outlines, the title pills and the folding itself,
+ * so a branch that was folded is still on the page. The open and shut sets
+ * are left as they were, for when the frames come back.
+ */
+export function foldView(shown: boolean, folds: readonly MarriedOut[], open: ReadonlySet<string>, shut: ReadonlySet<string> = new Set()) {
+  if (!shown) return { omit: new Set<string>(), pills: new Set<string>(), frames: [] as string[][] };
+  return foldDrawing(folds, open, shut);
+}
+
+/**
  * Every couple with children, when one of them has parents in the tree to hang from.
  * The block wraps the spouse, the children and their own families. The couple at the top
  * of a tree has nobody above, so it stays without a block.

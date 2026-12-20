@@ -24,6 +24,7 @@ export const UI = copy({
   close: { hi: 'बंद करें', en: 'Close' },
   language: { hi: 'भाषा', en: 'Language' },
   theme: { hi: 'रूप', en: 'Theme' },
+  frames: { hi: 'फ्रेम', en: 'Frames' },
   accountAndTheme: { hi: 'खाता और रूप', en: 'Account and theme' },
   opening: { hi: 'Open Tree खुल रहा है…', en: 'Opening Open Tree…' },
   goHome: { hi: 'अपने घर जाएँ', en: 'Go to your home' },

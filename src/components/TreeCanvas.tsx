@@ -51,6 +51,8 @@ interface Props {
   onRename?(fold: MarriedOut, title: string | null): Promise<string>;
   /** Profile id to the names of people who still have to agree, as the database returned them. */
   waiting?: Map<string, string>;
+  /** When false, the dotted frames and their titles are not drawn. Folding state is kept elsewhere. */
+  showFrames?: boolean;
 }
 
 const MIN_ZOOM = 0.12;
@@ -162,7 +164,7 @@ const GENERATIONS: Record<number, 'greatGrandparents' | 'grandparents' | 'parent
 };
 
 export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(props, ref) {
-  const { data, graph, layout, viewerId, kin, lang, selectedId, path, pickedId, onPick, onBackground, waiting, folds = [], openFolds, onToggleFold, canRename, onRename } = props;
+  const { data, graph, layout, viewerId, kin, lang, selectedId, path, pickedId, onPick, onBackground, waiting, folds = [], openFolds, onToggleFold, canRename, onRename, showFrames = true } = props;
   const [renaming, setRenaming] = useState<{ id: string; draft: string; busy: boolean; error: string } | null>(null);
 
   const wrap = useRef<HTMLDivElement>(null);
@@ -438,7 +440,8 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
           );
         })}
 
-        {(() => {
+        {showFrames &&
+          (() => {
           const chrome = foldChrome(folds, layout.cards, openFolds, (fold) => fill(lang, 'foldFamily', { name: foldName(fold, lang), n: String(fold.members.length) }));
           return (
             <>

@@ -260,9 +260,7 @@ function InvitationsTab({ store, names }: { store: Store; names: Names }) {
   const nameOf = (profile: string | null) => names.name(profile) ?? t(lang, 'someone');
   return (
     <>
-      <p className="hint">
-        To invite someone, open their profile and choose Invite. The code is shown once, works once and lasts 7 days. A newer invitation for the same person ends the earlier one.
-      </p>
+      <p className="hint">{t(lang, 'inviteHowTo')}</p>
       <Waiting state={list}>
         {list.step === 'ready' && list.value.length === 0 && <p className="hint">{t(lang, 'noInvitations')}</p>}
         <ul className="items">

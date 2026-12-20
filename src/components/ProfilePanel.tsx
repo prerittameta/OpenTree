@@ -565,10 +565,11 @@ export function ProfilePanel(props: Props) {
  * drawn once, in one place, and is gone when the person presses Done or leaves the profile.
  */
 function InviteSection({ person, store }: { person: Person; store: Store }) {
+  const { lang } = useLanguage();
   const { busy, error, run } = useAction('invite');
   const [issued, setIssued] = useState<Issued | null>(null);
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
-  const name = person.given || 'this person';
+  const name = person.given || t(lang, 'thisPerson');
 
   const make = () =>
     run(async () => {
@@ -586,33 +587,29 @@ function InviteSection({ person, store }: { person: Person; store: Store }) {
   };
 
   return (
-    <section className="section" aria-label={`Invite ${name}`}>
-      <h3>Invite {name}</h3>
+    <section className="section" aria-label={fill(lang, 'inviteTitle', { name })}>
+      <h3>{fill(lang, 'inviteTitle', { name })}</h3>
       {issued ? (
-        <div className="code-box" role="group" aria-label="Invitation code, shown once">
-          <p className="code-label">Invitation code for {name}</p>
+        <div className="code-box" role="group" aria-label={t(lang, 'codeOnce')}>
+          <p className="code-label">{fill(lang, 'inviteCode', { name })}</p>
           <p className="code" data-testid="invitation-code">{issued.code}</p>
           <div className="item-actions">
             <button type="button" className="button is-primary" onClick={() => void copy()}>
-              <Icon name="copy" size={16} /> Copy
+              <Icon name="copy" size={16} /> {t(lang, 'copyCode')}
             </button>
             <button type="button" className="button" onClick={() => setIssued(null)}>
-              Done
+              {t(lang, 'done')}
             </button>
           </div>
-          {copied === 'yes' && <p className="hint" role="status">Copied.</p>}
-          {copied === 'failed' && <p className="hint" role="status">Your browser would not copy it. Select the code and copy it by hand.</p>}
-          <p className="hint">
-            This code is shown only now. Send it to {name}. It works once and lasts {INVITATION_DAYS} days, until {formatDay(issued.expiresAt)}. If it is lost, make a new one.
-          </p>
+          {copied === 'yes' && <p className="hint" role="status">{t(lang, 'copied')}</p>}
+          {copied === 'failed' && <p className="hint" role="status">{t(lang, 'copyFailed')}</p>}
+          <p className="hint">{fill(lang, 'codeShownOnce', { name, days: String(INVITATION_DAYS), until: formatDay(issued.expiresAt) })}</p>
         </div>
       ) : (
         <>
-          <p className="hint">
-            {name} has no account yet. Make an invitation and give them the code. It works once and lasts {INVITATION_DAYS} days. A new invitation ends any earlier one for {name}.
-          </p>
+          <p className="hint">{fill(lang, 'inviteNoAccount', { name, days: String(INVITATION_DAYS) })}</p>
           <button type="button" className="button" disabled={busy} onClick={() => void make()}>
-            <Icon name="plus" size={16} /> {busy ? 'Making…' : 'Invite'}
+            <Icon name="plus" size={16} /> {busy ? t(lang, 'making') : t(lang, 'inviteButton')}
           </button>
         </>
       )}

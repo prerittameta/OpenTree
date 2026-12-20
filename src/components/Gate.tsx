@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { Gender } from '../types';
+import type { Gender, Lang } from '../types';
 import type { Account, GoogleDetails, Store } from '../lib/backend';
 import {
   CLAIM_DAYS,
@@ -17,7 +17,7 @@ import {
 } from '../lib/family';
 import { explain, myPersonId, startFamily, applyGoogleDetails } from '../lib/remote';
 import { RESEND_AFTER, type SignInState } from '../lib/signin';
-import { t, useLanguage } from '../lib/i18n';
+import { fill, t, useLanguage, type CopyKey } from '../lib/i18n';
 import { BrandMark, GoogleMark, Icon } from './Icon';
 import { LangSwitch } from './LangSwitch';
 import { Link } from './Link';
@@ -235,15 +235,6 @@ interface StartProps {
 
 /** Signed in, but the account is nobody in any tree yet. The server shows such an account nothing. */
 export function StartScreen({ store, account, onStarted, onRetry, onSignOut }: StartProps) {
-  const google = account.google;
-  const [given, setGiven] = useState(google?.given ?? '');
-  const [surname, setSurname] = useState(google?.surname ?? '');
-  const googlePhoto = useGooglePhoto(google?.photoUrl);
-  const [usePhoto, setUsePhoto] = useState(true);
-  const [gender, setGender] = useState<Gender | ''>('');
-  const [familyName, setFamilyName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [claim, setClaim] = useState<Claim | null | 'unknown'>('unknown');
 
   /** Reads how this account's claim is going. When it has gone through, the tree is there to be read. */
@@ -261,13 +252,56 @@ export function StartScreen({ store, account, onStarted, onRetry, onSignOut }: S
     // Once, when the screen opens. `store` does not change while it is open.
   }, []);
 
+  if (claim === 'unknown') return <Waiting><LookingForInvite /></Waiting>;
+  if (claim?.state === 'waiting') {
+    return <WaitingClaim store={store} claim={claim} account={account} onCheck={checkClaim} onGivenUp={checkClaim} onSignOut={onSignOut} />;
+  }
+  return <StartChoices store={store} account={account} claim={claim} onStarted={onStarted} onRetry={onRetry} onSignOut={onSignOut} onWaiting={checkClaim} />;
+}
+
+function LookingForInvite() {
+  const { lang } = useLanguage();
+  return <>{t(lang, 'lookingInvite')}</>;
+}
+
+/** The text of `key`, with `{token}` replaced by a node: for a name or an address that is shown in bold. */
+function withNode(lang: Lang, key: CopyKey, token: string, node: ReactNode): ReactNode {
+  const [before, after = ''] = t(lang, key).split(`{${token}}`);
+  return (
+    <>
+      {before}
+      {node}
+      {after}
+    </>
+  );
+}
+
+/**
+ * What an account with nobody linked to it can do: use a relative's code first, ask a
+ * relative for one, or, as the last resort, start a tree of its own.
+ */
+export function StartChoices({ store, account, claim, onStarted, onRetry, onSignOut, onWaiting }: StartProps & { claim: Claim | null; onWaiting(): void }) {
+  const { lang } = useLanguage();
+  const google = account.google;
+  const [given, setGiven] = useState(google?.given ?? '');
+  const [surname, setSurname] = useState(google?.surname ?? '');
+  const googlePhoto = useGooglePhoto(google?.photoUrl);
+  const [usePhoto, setUsePhoto] = useState(true);
+  const [gender, setGender] = useState<Gender | ''>('');
+  const [familyName, setFamilyName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const ended = claim ? claimWords(claim, lang) : null;
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    if (!given.trim()) return setError('Add your first name to continue.');
-    if (!gender) return setError('Choose a gender to continue. It decides the relation names.');
+    if (!given.trim()) return setError(t(lang, 'needFirst'));
+    if (!gender) return setError(t(lang, 'needGender'));
     const family = familyName.trim() || surname.trim();
-    if (!family) return setError('Add a name for the family, such as your surname.');
+    if (!family) return setError(t(lang, 'needFamilyName'));
     setBusy(true);
     setError('');
     try {
@@ -276,86 +310,139 @@ export function StartScreen({ store, account, onStarted, onRetry, onSignOut }: S
       if (usePhoto && googlePhoto.step === 'ready') await applyGoogleDetails(store, me, { photo: googlePhoto.photo });
       onStarted();
     } catch (cause) {
-      setError(explain(cause, 'A tree could not be started for this account. If you are already in a tree, choose “Look again”.'));
+      setError(explain(cause, t(lang, 'startFailed')));
       setBusy(false);
     }
   };
 
-  if (claim === 'unknown') return <Waiting>Looking for your invitation…</Waiting>;
-  if (claim?.state === 'waiting') {
-    return <WaitingClaim store={store} claim={claim} account={account} onCheck={checkClaim} onGivenUp={checkClaim} onSignOut={onSignOut} />;
-  }
-  const ended = claim ? claimWords(claim) : null;
-
   return (
     <Gate>
-      <h1>You are signed in</h1>
-      <p>
-        Nobody in a family tree is linked to <strong className="gate-email">{account.email}</strong> yet.
-      </p>
+      <h1>{t(lang, 'startSignedIn')}</h1>
+      <p>{withNode(lang, 'startNobody', 'email', <strong className="gate-email">{account.email}</strong>)}</p>
       {ended && (
         <div className="callout" role="note">
           <strong>{ended.title}</strong>
           <p>{ended.body}</p>
         </div>
       )}
-      <EnterCode store={store} google={google} onJoined={onStarted} onWaiting={checkClaim} />
+      <EnterCode store={store} google={google} onJoined={onStarted} onWaiting={onWaiting} />
       <div className="gate-actions">
         <button type="button" className="button" onClick={onRetry}>
-          Look again
+          {t(lang, 'lookAgain')}
         </button>
         <button type="button" className="text-button" onClick={onSignOut}>
-          Sign out
+          {t(lang, 'signOut')}
         </button>
       </div>
 
-      <form className="gate-start" onSubmit={submit} noValidate>
-        <h2>Or start a tree of your own</h2>
-        <p className="hint">You will be its first member and its admin, and can add your relatives from your profile.</p>
-        {google && <p className="hint">Your name and photo come from your Google account. Change them here if you like.</p>}
-        {googlePhoto.step === 'loading' && <p className="hint">Getting your Google photo…</p>}
-        {googlePhoto.step === 'ready' && (
-          <div className="google-photo">
-            <img src={googlePhoto.photo} alt="" width={56} height={56} />
-            <label className="check">
-              <input type="checkbox" checked={usePhoto} onChange={(e) => setUsePhoto(e.target.checked)} />
-              <span>Use my Google photo</span>
+      <section className="gate-start" aria-label={t(lang, 'startOwn')}>
+        <p className="hint">{t(lang, 'askRelativeLine')}</p>
+        <div className="gate-actions">
+          <button type="button" className="button" aria-expanded={asking} onClick={() => setAsking(!asking)}>
+            {t(lang, 'askRelativeButton')}
+          </button>
+          {!starting && (
+            <button type="button" className="text-button" onClick={() => setStarting(true)}>
+              {t(lang, 'startOwn')}
+            </button>
+          )}
+        </div>
+        {asking && <AskRelative email={account.email} onClose={() => setAsking(false)} />}
+        {starting && (
+          <form onSubmit={submit} noValidate>
+            <h2>{t(lang, 'startOwn')}</h2>
+            <p className="hint">{t(lang, 'startOwnHint')}</p>
+            {google && <p className="hint">{t(lang, 'startGoogleNote')}</p>}
+            {googlePhoto.step === 'loading' && <p className="hint">{t(lang, 'gettingPhoto')}</p>}
+            {googlePhoto.step === 'ready' && (
+              <div className="google-photo">
+                <img src={googlePhoto.photo} alt="" width={56} height={56} />
+                <label className="check">
+                  <input type="checkbox" checked={usePhoto} onChange={(e) => setUsePhoto(e.target.checked)} />
+                  <span>{t(lang, 'useGooglePhoto')}</span>
+                </label>
+              </div>
+            )}
+            <label className="field">
+              <span>{t(lang, 'firstName')}</span>
+              <input type="text" value={given} autoComplete="given-name" onChange={(e) => setGiven(e.target.value)} />
             </label>
-          </div>
+            <label className="field">
+              <span>{t(lang, 'surname')}</span>
+              <input type="text" value={surname} autoComplete="family-name" onChange={(e) => setSurname(e.target.value)} />
+            </label>
+            <label className="field">
+              <span>{t(lang, 'gender')}</span>
+              <select value={gender} onChange={(e) => setGender(e.target.value as Gender | '')}>
+                <option value="" disabled>
+                  {t(lang, 'choose')}
+                </option>
+                <option value="m">{t(lang, 'male')}</option>
+                <option value="f">{t(lang, 'female')}</option>
+                <option value="o">{t(lang, 'other')}</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>{t(lang, 'familyNameLabel')}</span>
+              <input type="text" value={familyName} placeholder={surname.trim() || 'Sharma'} onChange={(e) => setFamilyName(e.target.value)} />
+            </label>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <button type="submit" className="button gate-main" disabled={busy}>
+              {busy ? t(lang, 'startingTree') : t(lang, 'startOwn')}
+            </button>
+          </form>
         )}
-        <label className="field">
-          <span>Your first name</span>
-          <input type="text" value={given} autoComplete="given-name" onChange={(e) => setGiven(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>Surname</span>
-          <input type="text" value={surname} autoComplete="family-name" onChange={(e) => setSurname(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>Gender</span>
-          <select value={gender} onChange={(e) => setGender(e.target.value as Gender | '')}>
-            <option value="" disabled>
-              Choose
-            </option>
-            <option value="m">Male</option>
-            <option value="f">Female</option>
-            <option value="o">Other</option>
-          </select>
-        </label>
-        <label className="field">
-          <span>Family name</span>
-          <input type="text" value={familyName} placeholder={surname.trim() || 'Sharma'} onChange={(e) => setFamilyName(e.target.value)} />
-        </label>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <button type="submit" className="button is-primary gate-main" disabled={busy}>
-          {busy ? 'Starting…' : 'Start my own tree'}
-        </button>
-      </form>
+      </section>
     </Gate>
+  );
+}
+
+/** A short message the person sends to a relative from their own phone or browser, with the address they signed in with. */
+export function AskRelative({ email, onClose }: { email: string; onClose(): void }) {
+  const { lang } = useLanguage();
+  const message = fill(lang, 'askRelativeMessage', { email });
+  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(message);
+      setCopied('yes');
+    } catch {
+      setCopied('failed');
+    }
+  };
+  const share = () => {
+    // Closing the share sheet is a refusal that needs no word.
+    void navigator.share({ text: message }).catch(() => undefined);
+  };
+  return (
+    <div className="code-box" role="group" aria-label={t(lang, 'askRelativeTitle')}>
+      <p className="code-label">{t(lang, 'askRelativeTitle')}</p>
+      <p data-testid="ask-message">{message}</p>
+      <div className="item-actions">
+        {canShare && (
+          <button type="button" className="button is-primary" onClick={share}>
+            {t(lang, 'shareMessage')}
+          </button>
+        )}
+        <a className={`button${canShare ? '' : ' is-primary'}`} href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">
+          {t(lang, 'sendWhatsApp')}
+        </a>
+        <button type="button" className="button" onClick={() => void copy()}>
+          <Icon name="copy" size={16} /> {t(lang, 'copyMessage')}
+        </button>
+        <button type="button" className="text-button" onClick={onClose}>
+          {t(lang, 'close')}
+        </button>
+      </div>
+      {copied === 'yes' && <p className="hint" role="status">{t(lang, 'copied')}</p>}
+      {copied === 'failed' && <p className="hint" role="status">{t(lang, 'copyFailed')}</p>}
+      <p className="hint">{t(lang, 'askRelativeNote')}</p>
+    </div>
   );
 }
 
@@ -379,7 +466,8 @@ export function LoadFailed({ account, offline, onRetry, onSignOut }: { account: 
 }
 
 /** Where a relative's invitation code is entered, checked against the person it is for, and used. */
-function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; google?: GoogleDetails; onJoined(): void; onWaiting(): void }) {
+export function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; google?: GoogleDetails; onJoined(): void; onWaiting(): void }) {
+  const { lang } = useLanguage();
   const [typed, setTyped] = useState('');
   const [preview, setPreview] = useState<{ code: string; who: Preview } | null>(null);
   const check = useAction('preview');
@@ -398,33 +486,32 @@ function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; googl
 
   if (preview) {
     const { who } = preview;
-    const name = `${who.profileGiven} ${who.profileSurname}`.trim() || 'someone';
+    const name = `${who.profileGiven} ${who.profileSurname}`.trim() || t(lang, 'someoneLower');
     return (
-      <section className="gate-code" aria-label="Check the invitation">
-        <h2>This invitation is for {name}</h2>
+      <section className="gate-code" aria-label={t(lang, 'checkInvitation')}>
+        <h2>{fill(lang, 'inviteIsFor', { name })}</h2>
         <p>
-          {who.invitedBy ? `${who.invitedBy} made it. ` : ''}It works until {formatDay(who.expiresAt)}. If you are {name}, join the tree.
+          {who.invitedBy ? fill(lang, 'inviteMadeBy', { who: who.invitedBy }) : ''}
+          {fill(lang, 'inviteWorksUntil', { day: formatDay(who.expiresAt), name })}
         </p>
-        <p className="hint">
-          Your close relatives who have accounts are asked to agree first. Joining makes you close family to them.
-        </p>
+        <p className="hint">{t(lang, 'inviteCloseAsked')}</p>
         {google && (
           <fieldset className="gate-offer">
-            <legend>From your Google account</legend>
+            <legend>{t(lang, 'fromGoogleAccount')}</legend>
             {googleName && (
               <label className="check">
                 <input type="checkbox" checked={takeName} onChange={(e) => setTakeName(e.target.checked)} />
-                <span>Use my name, {googleName}</span>
+                <span>{fill(lang, 'useMyName', { name: googleName })}</span>
               </label>
             )}
             {googlePhoto.step === 'ready' && (
               <label className="check">
                 <input type="checkbox" checked={takePhoto} onChange={(e) => setTakePhoto(e.target.checked)} />
                 <img src={googlePhoto.photo} alt="" width={32} height={32} />
-                <span>Use my photo</span>
+                <span>{t(lang, 'useMyPhoto')}</span>
               </label>
             )}
-            <p className="hint">These go on your profile once you have joined, and you can change them there.</p>
+            <p className="hint">{t(lang, 'googleGoesOnProfile')}</p>
           </fieldset>
         )}
         <div className="gate-actions">
@@ -454,10 +541,10 @@ function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; googl
               })
             }
           >
-            {join.busy ? 'Joining…' : `Yes, I am ${who.profileGiven || 'this person'}`}
+            {join.busy ? t(lang, 'joining') : fill(lang, 'yesIAm', { name: who.profileGiven || t(lang, 'thisPerson') })}
           </button>
           <button type="button" className="text-button" disabled={join.busy} onClick={() => { setPreview(null); setTakeName(false); setTakePhoto(false); join.clear(); }}>
-            No, enter a different code
+            {t(lang, 'noDifferentCode')}
           </button>
         </div>
         {join.error && <p className="error" role="alert">{join.error}</p>}
@@ -467,10 +554,10 @@ function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; googl
 
   return (
     <form className="gate-code" onSubmit={look} noValidate>
-      <h2>Have an invitation code?</h2>
-      <p className="hint">A relative can invite you from your profile in their tree. The code works once and lasts {INVITATION_DAYS} days.</p>
+      <h2>{t(lang, 'haveCode')}</h2>
+      <p className="hint">{fill(lang, 'codeHint', { days: String(INVITATION_DAYS) })}</p>
       <label className="field">
-        <span>Invitation code</span>
+        <span>{t(lang, 'invitationCodeLabel')}</span>
         <input
           type="text"
           name="code"
@@ -483,10 +570,10 @@ function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; googl
           onChange={(e) => { setTyped(e.target.value); check.clear(); }}
         />
       </label>
-      {typed.trim() !== '' && !code && <p className="hint">A code has 32 letters and digits, usually in four groups of eight.</p>}
+      {typed.trim() !== '' && !code && <p className="hint">{t(lang, 'codeShape')}</p>}
       {check.error && <p className="error" role="alert">{check.error}</p>}
       <button type="submit" className="button is-primary gate-main" disabled={!code || check.busy}>
-        {check.busy ? 'Checking…' : 'Check the code'}
+        {check.busy ? t(lang, 'checking') : t(lang, 'checkCode')}
       </button>
     </form>
   );
@@ -494,25 +581,24 @@ function EnterCode({ store, google, onJoined, onWaiting }: { store: Store; googl
 
 /** An invitation was used and the relatives who have accounts are being asked. */
 function WaitingClaim({ store, claim, account, onCheck, onGivenUp, onSignOut }: { store: Store; claim: Claim; account: Account; onCheck(): void; onGivenUp(): void; onSignOut(): void }) {
-  const words = claimWords(claim)!;
+  const { lang } = useLanguage();
+  const words = claimWords(claim, lang)!;
   const giveUp = useAction('cancel claim');
   return (
     <Gate>
       <h1>{words.title}</h1>
       <p>{words.body}</p>
-      <p className="hint">
-        Started on {formatDay(claim.startedAt)}. A claim waits at most {CLAIM_DAYS} days. Signed in as {account.email}.
-      </p>
+      <p className="hint">{fill(lang, 'claimStarted', { day: formatDay(claim.startedAt), days: String(CLAIM_DAYS), email: account.email })}</p>
       {giveUp.error && <p className="error" role="alert">{giveUp.error}</p>}
       <div className="gate-actions">
         <button type="button" className="button is-primary" onClick={onCheck}>
-          Check again
+          {t(lang, 'checkAgain')}
         </button>
         <button type="button" className="button" disabled={giveUp.busy} onClick={() => void giveUp.run(async () => { await cancelClaim(store); onGivenUp(); })}>
-          Give this up
+          {t(lang, 'giveUpClaim')}
         </button>
         <button type="button" className="text-button" onClick={onSignOut}>
-          Sign out
+          {t(lang, 'signOut')}
         </button>
       </div>
     </Gate>

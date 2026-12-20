@@ -1,5 +1,6 @@
-import type { TreeData } from '../types';
+import type { FamilyBlock, Lang, Person, TreeData } from '../types';
 import { dateValue, elderOf, pairKey, parentKey, type Graph } from './graph';
+import { fill } from './i18n';
 
 export const CARD_W = 148;
 export const CARD_H = 172;
@@ -75,6 +76,15 @@ export interface MarriedOut {
   surname: string;
   /** Spouse, children and their own families. The daughter is not in this list. */
   members: string[];
+  /** The title the family chose, kept on the server. It wins over the surname. */
+  title?: string;
+  /** The other half of the couple this block hangs from, when there is one. */
+  partnerId?: string;
+  /** The stored row that gave this block its title or made it, and the family it belongs to. */
+  rowId?: string;
+  familyId?: string;
+  /** A block an admin made from a couple, not found by its surname. */
+  manual?: boolean;
 }
 
 export interface LayoutOptions {
@@ -144,10 +154,45 @@ function branchMembers(g: Graph, anchor: string, partners: string[]): string[] {
   return members;
 }
 
+/** A family's name without the word "family", for comparing with a surname. */
+function familyTitle(name: string): string {
+  return name.replace(/\s+family$/i, '').trim();
+}
+
+/**
+ * The surname a person was born into: their father's, or another parent's, and when
+ * no parent is written down with one, the family the tree is titled with.
+ * A daughter's own surname is not used: it is often her married one.
+ */
+function birthSurname(data: TreeData, g: Graph, person: Person): string {
+  const parents = (g.parents.get(person.id) ?? []).map((id) => g.byId.get(id)).filter((p): p is Person => !!p);
+  const father = parents.find((p) => p.gender === 'm' && normSurname(p.surname));
+  const named = father ?? parents.find((p) => normSurname(p.surname));
+  if (named) return normSurname(named.surname);
+  for (const id of person.families) {
+    const family = data.families.find((f) => f.id === id);
+    if (family && normSurname(familyTitle(family.name))) return normSurname(familyTitle(family.name));
+  }
+  return '';
+}
+
+/** The block's stored row, if the family gave one. The earliest row for the anchor wins. */
+function storedRow(data: TreeData, anchor: string): FamilyBlock | undefined {
+  return data.blocks?.find((row) => (row.a === anchor || row.b === anchor) && row.title.trim());
+}
+
+/** What a block is called: the title the family chose, or the surname that sets it apart. */
+export function foldName(fold: Pick<MarriedOut, 'title' | 'surname'>, lang: Lang): string {
+  return fold.title?.trim() || fill(lang, 'foldTitle', { surname: fold.surname });
+}
+
 /**
  * Couple blocks whose anchor is a daughter, when her spouse or a descendant uses another surname.
  * A son who marries out does not fold, and a shared surname never does.
- * The name is that other surname. Nothing is renamed.
+ * "Another surname" means another than the one she was born into, from her parents or the
+ * family the tree is titled with, because her own recorded surname is usually her married one.
+ * The name is that other surname, unless the family stored a title for the block.
+ * A block an admin made from a couple joins the list, anchored on whichever of the two has parents.
  */
 export function marriedOutFolds(data: TreeData, g: Graph): MarriedOut[] {
   const blockOf = new Map<string, Block>();
@@ -186,7 +231,7 @@ export function marriedOutFolds(data: TreeData, g: Graph): MarriedOut[] {
     const anchor = born.find((m) => g.byId.get(m)!.gender === 'm') ?? born[0];
     const daughter = anchor ? g.byId.get(anchor) : undefined;
     if (!daughter || daughter.gender !== 'f') continue;
-    const home = normSurname(daughter.surname);
+    const home = birthSurname(data, g, daughter);
     if (!home) continue;
     const partners = beside(g, daughter.id).filter((id) => block.members.includes(id));
     const members = branchMembers(g, daughter.id, partners);
@@ -196,9 +241,58 @@ export function marriedOutFolds(data: TreeData, g: Graph): MarriedOut[] {
     });
     if (!different.length) continue;
     const named = partners.find((id) => different.includes(id)) ?? different[0];
-    folds.push({ id: daughter.id, anchorId: daughter.id, surname: g.byId.get(named)!.surname.trim(), members });
+    const row = storedRow(data, daughter.id);
+    folds.push({
+      id: daughter.id,
+      anchorId: daughter.id,
+      surname: g.byId.get(named)!.surname.trim(),
+      members,
+      title: row?.title.trim(),
+      rowId: row?.id,
+      familyId: row?.familyId,
+      partnerId: row ? (row.a === daughter.id ? row.b : row.a) : partners[0],
+    });
+  }
+
+  for (const row of data.blocks ?? []) {
+    const a = g.byId.get(row.a);
+    const b = row.b ? g.byId.get(row.b) : undefined;
+    if (!a || (row.b && !b)) continue;
+    const anchor = [a, b].find((p): p is Person => !!p && (g.parents.get(p.id)?.length ?? 0) > 0);
+    if (!anchor || folds.some((f) => f.anchorId === anchor.id)) continue;
+    const other = [a, b].find((p): p is Person => !!p && p.id !== anchor.id);
+    const partner = other && beside(g, anchor.id).includes(other.id) ? other : undefined;
+    const members = branchMembers(g, anchor.id, partner ? [partner.id] : []);
+    if (!members.length) continue;
+    const surname = (partner ?? g.byId.get(members[0]))?.surname.trim() ?? '';
+    folds.push({
+      id: `block:${row.id}`,
+      anchorId: anchor.id,
+      surname,
+      members,
+      title: row.title.trim() || undefined,
+      rowId: row.id,
+      familyId: row.familyId,
+      partnerId: other?.id,
+      manual: true,
+    });
   }
   return folds;
+}
+
+/**
+ * The partners of this person with whom "Group as a family" would make a block: the couple has
+ * one member with parents in the tree to hang from, and nothing already groups that member.
+ */
+export function groupablePartners(data: TreeData, g: Graph, person: Person): Person[] {
+  const taken = new Set(marriedOutFolds(data, g).map((f) => f.anchorId));
+  return beside(g, person.id)
+    .map((id) => g.byId.get(id))
+    .filter((partner): partner is Person => {
+      if (!partner) return false;
+      const anchor = [person, partner].find((p) => (g.parents.get(p.id)?.length ?? 0) > 0);
+      return !!anchor && !taken.has(anchor.id);
+    });
 }
 
 const PILL_RESERVE = 196;

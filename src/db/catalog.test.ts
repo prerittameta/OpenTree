@@ -15,8 +15,8 @@ beforeAll(async () => {
 /** The functions a browser may call. Everything else is refused. */
 const CALLABLE = [
   'add_relative', 'add_step_parent', 'answer_request', 'ask_to_add_relative', 'ask_to_change_union', 'cancel_claim', 'create_invitation', 'ended_unions',
-  'make_admin', 'my_activity', 'my_claim', 'my_invitations', 'my_removed', 'my_requests', 'my_sent_requests', 'preview_invitation', 'redeem_invitation', 'remove_person',
-  'restore_person', 'set_sibling_order', 'set_union', 'set_visibility', 'sibling_order', 'start_family', 'step_down', 'withdraw_request',
+  'make_admin', 'my_activity', 'my_claim', 'my_invitations', 'my_removed', 'my_requests', 'my_sent_requests', 'preview_invitation', 'redeem_invitation', 'remove_family_block', 'remove_person',
+  'rename_family_block', 'restore_person', 'set_sibling_order', 'set_union', 'set_visibility', 'sibling_order', 'start_family', 'step_down', 'withdraw_request',
 ];
 
 /** Tables no browser may touch at all: they are read only through a function. */
@@ -42,7 +42,7 @@ describe('the access rules as the database records them', () => {
       `select c.relname, c.relkind, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')`,
     );
-    expect(rows.length).toBe(23);
+    expect(rows.length).toBe(24);
     expect(rows.filter((r) => r.relkind !== 'r' || !r.relrowsecurity)).toEqual([]);
     expect(Object.values(GROUP_TABLE).every((t) => rows.some((r) => r.relname === t))).toBe(true);
   });
@@ -101,6 +101,9 @@ describe('the access rules as the database records them', () => {
         `select public.ask_to_change_union(target_union => '${db.union('arjun', 'ishita')}', new_kind => 'married')`,
         `select public.make_admin(family_id => '${db.family('sharma')}', person_id => '${db.person('aditi')}')`,
         `select public.step_down(family_id => '${db.family('sharma')}')`,
+        `select public.rename_family_block(family_id => '${db.family('sharma')}', person_id => '${db.person('mahesh')}', partner_id => '${db.person('kamla')}', title => 'X')`,
+        `select public.remove_family_block(block_id => '${db.family('sharma')}')`,
+        `select * from public.family_blocks`,
         `select private.my_tree()`,
         `select private.visible_people('identity')`,
       ]) {
@@ -174,7 +177,7 @@ describe('the access rules as the database records them', () => {
     });
   });
 
-  it('lets a signed-in account call only the twenty-six functions and the helpers the rules need', async () => {
+  it('lets a signed-in account call only the twenty-eight functions and the helpers the rules need', async () => {
     const rows = await db.admin<{ schema: string; proname: string }>(
       `select n.nspname as schema, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'private') and has_function_privilege('authenticated', p.oid, 'execute') order by 1, 2`,

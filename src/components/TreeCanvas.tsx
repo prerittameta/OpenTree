@@ -1,8 +1,8 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { Lang, TreeData } from '../types';
 import { fullName, isDeceased, yearOf, type Graph } from '../lib/graph';
 import { shortLabel, type Kinship } from '../lib/kinship';
-import { AVATAR, AVATAR_CY, CARD_H, CARD_W, type CardPos, type Layout, type MarriedOut } from '../lib/layout';
+import { AVATAR, AVATAR_CY, CARD_H, CARD_W, foldName, type CardPos, type Layout, type MarriedOut } from '../lib/layout';
 import { canSee } from '../lib/privacy';
 import { fill, t } from '../lib/i18n';
 import { familyTextColor, ringColors } from '../lib/theme';
@@ -45,6 +45,10 @@ interface Props {
   folds?: readonly MarriedOut[];
   openFolds?: ReadonlySet<string>;
   onToggleFold?(id: string): void;
+  /** Whether the viewer may name this block for the whole family. The server decides in the end. */
+  canRename?(fold: MarriedOut): boolean;
+  /** Saves a title for everyone, or with null takes the stored one away. Resolves to what went wrong in words, or ''. */
+  onRename?(fold: MarriedOut, title: string | null): Promise<string>;
   /** Profile id to the names of people who still have to agree, as the database returned them. */
   waiting?: Map<string, string>;
 }
@@ -63,7 +67,8 @@ const GENERATIONS: Record<number, 'greatGrandparents' | 'grandparents' | 'parent
 };
 
 export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(props, ref) {
-  const { data, graph, layout, viewerId, kin, lang, selectedId, path, pickedId, onPick, onBackground, waiting, folds = [], openFolds, onToggleFold } = props;
+  const { data, graph, layout, viewerId, kin, lang, selectedId, path, pickedId, onPick, onBackground, waiting, folds = [], openFolds, onToggleFold, canRename, onRename } = props;
+  const [renaming, setRenaming] = useState<{ id: string; draft: string; busy: boolean; error: string } | null>(null);
 
   const wrap = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -186,6 +191,8 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
 
     const onDown = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      // Typing in a name is not a drag of the tree.
+      if (e.target instanceof Element && e.target.closest('.fold-rename')) return;
       if (pointers.current.size === 0) dragged.current = false;
       pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       cancelAnimationFrame(frameId.current);
@@ -348,13 +355,13 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
                 className="fold-pill"
                 style={{ transform: `translate(${anchor.x + CARD_W + 8}px, ${anchor.y + AVATAR_CY - 18}px)` }}
                 aria-expanded={false}
-                aria-label={fill(lang, 'foldOpen', { surname: fold.surname })}
+                aria-label={fill(lang, 'foldOpen', { name: foldName(fold, lang) })}
                 onClick={() => {
                   if (!dragged.current) onToggleFold?.(fold.id);
                 }}
               >
                 <Icon name="down" />
-                <span>{fill(lang, 'foldFamily', { surname: fold.surname, n: String(fold.members.length) })}</span>
+                <span>{fill(lang, 'foldFamily', { name: foldName(fold, lang), n: String(fold.members.length) })}</span>
               </button>
             );
           }
@@ -367,19 +374,86 @@ export const TreeCanvas = forwardRef<CanvasHandle, Props>(function TreeCanvas(pr
           return (
             <div key={fold.id}>
               <div className="fold-frame" style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h }} />
-              <button
-                type="button"
-                className="fold-title"
-                style={{ transform: `translate(${x + 12}px, ${y - 14}px)` }}
-                aria-expanded={true}
-                aria-label={fill(lang, 'foldClose', { surname: fold.surname })}
-                onClick={() => {
-                  if (!dragged.current) onToggleFold?.(fold.id);
-                }}
-              >
-                <Icon name="down" />
-                <span>{fill(lang, 'foldTitle', { surname: fold.surname })}</span>
-              </button>
+              {renaming?.id === fold.id ? (
+                <form
+                  className="fold-rename"
+                  style={{ transform: `translate(${x + 12}px, ${y - 20}px)` }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const title = renaming.draft.trim();
+                    if (!title || !onRename) return;
+                    setRenaming({ ...renaming, busy: true, error: '' });
+                    void onRename(fold, title).then((error) => setRenaming(error ? { ...renaming, busy: false, error } : null));
+                  }}
+                >
+                  <label>
+                    <span>{t(lang, 'blockNameLabel')}</span>
+                    <input
+                      autoFocus
+                      maxLength={80}
+                      value={renaming.draft}
+                      onChange={(e) => setRenaming({ ...renaming, draft: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setRenaming(null);
+                      }}
+                    />
+                  </label>
+                  <p className="hint">{t(lang, 'blockNameHint')}</p>
+                  <div className="fold-rename-actions">
+                    <button type="submit" className="button is-primary" disabled={renaming.busy || !renaming.draft.trim()}>
+                      {renaming.busy ? t(lang, 'blockSaving') : t(lang, 'save')}
+                    </button>
+                    <button type="button" className="button" disabled={renaming.busy} onClick={() => setRenaming(null)}>
+                      {t(lang, 'cancel')}
+                    </button>
+                    {fold.rowId && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={renaming.busy}
+                        onClick={() => {
+                          setRenaming({ ...renaming, busy: true, error: '' });
+                          void onRename?.(fold, null).then((error) => setRenaming(error ? { ...renaming, busy: false, error } : null));
+                        }}
+                      >
+                        {t(lang, fold.manual ? 'blockRemove' : 'blockNameReset')}
+                      </button>
+                    )}
+                  </div>
+                  {renaming.error && (
+                    <p className="error" role="alert">
+                      {renaming.error}
+                    </p>
+                  )}
+                </form>
+              ) : (
+                <div className="fold-head" style={{ transform: `translate(${x + 12}px, ${y - 14}px)` }}>
+                  <button
+                    type="button"
+                    className="fold-title"
+                    aria-expanded={true}
+                    aria-label={fill(lang, 'foldClose', { name: foldName(fold, lang) })}
+                    onClick={() => {
+                      if (!dragged.current) onToggleFold?.(fold.id);
+                    }}
+                  >
+                    <Icon name="down" />
+                    <span>{foldName(fold, lang)}</span>
+                  </button>
+                  {canRename?.(fold) && (
+                    <button
+                      type="button"
+                      className="fold-edit"
+                      aria-label={fill(lang, 'blockRename', { name: foldName(fold, lang) })}
+                      onClick={() => {
+                        if (!dragged.current) setRenaming({ id: fold.id, draft: fold.title ?? foldName(fold, lang), busy: false, error: '' });
+                      }}
+                    >
+                      <Icon name="edit" size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

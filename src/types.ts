@@ -101,6 +101,19 @@ export interface Family {
   admins: string[];
 }
 
+/**
+ * A frame and a title around one branch, kept on the server and the same for the whole family.
+ * It anchors on a couple, or on one person, and holds no details: who may see what inside does not change.
+ */
+export interface FamilyBlock {
+  id: string;
+  familyId: string;
+  /** The couple's smaller id first, as the server stores it, or the one person. */
+  a: string;
+  b?: string;
+  title: string;
+}
+
 export interface TreeData {
   version: 1;
   people: Person[];
@@ -110,6 +123,8 @@ export interface TreeData {
   links: [string, string][];
   /** The person using the app: the one the signed-in account has claimed. */
   meId: string;
+  /** Titles and made blocks the family shares. A branch that is found by its surname needs no row. */
+  blocks?: FamilyBlock[];
 }
 
 export type Lang = 'hi' | 'en';
